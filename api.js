@@ -1,3 +1,5 @@
+import { finance, migrateFinance } from './finance.js';
+import { provider } from './asaas.js';
 import { installAdmin, migrate, record, tokenHash } from './admin.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -73,7 +75,7 @@ async function photo(buffer) {
     fail('Não foi possível processar a foto selecionada.');
   }
 }
-export function createApi(file) {
+export function createApi(file, gateway = provider()) {
   const db = new DatabaseSync(file);
   db.exec(
     'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;' +
@@ -100,6 +102,7 @@ export function createApi(file) {
     db.prepare('SELECT stayId,start,end FROM bookings WHERE cancelled=0 AND end>?').all(todayISO());
   transaction(() => {
     migrate(db);
+    migrateFinance(db);
     for (const s of stays) {
       if (getStay(s.id)) continue;
       const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
@@ -124,6 +127,8 @@ export function createApi(file) {
     }
   });
   const api = express.Router();
+  const billing = finance({ db, transaction, fail, gateway });
+  api.post('/webhooks/asaas', express.json({ limit: '1mb' }), billing.webhook);
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (
@@ -162,7 +167,14 @@ export function createApi(file) {
           )
           .all(user.id, todayISO())
       : [];
-    res.json({ user: user || null, list, ranges: ranges(), mine, blocks });
+    res.json({
+      payments: gateway?.mode || 'offline',
+      user: user || null,
+      list,
+      ranges: ranges(),
+      mine,
+      blocks,
+    });
   });
   const json = express.json({ limit: '16kb' });
   const authLimit = rateLimit({
@@ -236,6 +248,13 @@ export function createApi(file) {
   });
   api.use((req, res, next) =>
     req.account ? next() : res.status(401).json({ error: 'Entre na sua conta para continuar.' }),
+  );
+  api.get('/finance', billing.view);
+  api.post(
+    '/finance',
+    rateLimit({ limit: 100, windowMs: 600000, message: { error: 'Aguarde e tente novamente.' } }),
+    express.json({ limit: '256kb' }),
+    billing.act,
   );
   installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount });
   api.post(

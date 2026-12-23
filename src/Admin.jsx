@@ -1,3 +1,5 @@
+import { CashDesk } from './CashDesk';
+import { Banknote } from 'lucide-react';
 import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
 import {
   LayoutDashboard,
@@ -36,6 +38,7 @@ const pages = [
   ['hospedes', 'Hóspedes', Users, People],
   ['proprietarios', 'Proprietários', BriefcaseBusiness, People],
   ['faturamento', 'Faturamento', Wallet, Finance],
+  ['financeiro', 'Financeiro', Banknote, CashDesk],
   ['relatorios', 'Relatórios', ChartNoAxesCombined, Reports],
   ['atividade', 'Atividade', History, Activity],
 ];
@@ -48,7 +51,7 @@ function month(shift = 0) {
     iso(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset, day)));
   return [at(shift, 1), at(shift + 1, 0)];
 }
-function Gate({ user, refresh, navigate }) {
+function Gate({ user, refresh, navigate, path }) {
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   async function activate(e) {
@@ -100,7 +103,7 @@ function Gate({ user, refresh, navigate }) {
               Entre com a sua conta para gerenciar imóveis, hóspedes e reservas. No primeiro acesso, crie
               sua conta e use o código local de ativação.
             </p>
-            <button className="primary" onClick={() => navigate(loginFor('/admin'))}>
+            <button className="primary" onClick={() => navigate(loginFor(path))}>
               Entrar ou criar conta <ArrowUpRight size={17} />
             </button>
           </>
@@ -116,7 +119,7 @@ export default function Admin({ path, navigate }) {
   return site.user?.admin ? (
     <Dashboard key={site.user.id} path={path} site={site} navigate={navigate} />
   ) : (
-    <Gate {...site} navigate={navigate} />
+    <Gate {...site} navigate={navigate} path={path} />
   );
 }
 function Dashboard({ site, path, navigate }) {
@@ -134,7 +137,9 @@ function Dashboard({ site, path, navigate }) {
   const seq = useRef(0);
   const tab = new URLSearchParams(path.split('?')[1]).get('aba');
   const [page, title, , Page] = pages.find((x) => x[0] === tab) || pages[0];
-  const timed = ['inicio', 'reservas', 'ocupacao', 'faturamento', 'relatorios'].includes(page);
+  const timed = ['inicio', 'reservas', 'ocupacao', 'faturamento', 'financeiro', 'relatorios'].includes(
+    page,
+  );
   async function load() {
     const id = ++seq.current;
     setLoading(true);

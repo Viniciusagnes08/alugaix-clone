@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node server.js --dev",
+    "dev": "node --env-file-if-exists=.env server.js --dev",
     "build": "vite build",
-    "preview": "node server.js",
+    "preview": "node --env-file-if-exists=.env server.js",
     "test": "node --test tests/*.test.js",
-    "start": "node server.js",
-    "admin:init": "node init-admin.js"
+    "start": "node --env-file-if-exists=.env server.js",
+    "admin:init": "node --env-file-if-exists=.env init-admin.js"
   },
   "dependencies": {
     "express": "^5.3.0",

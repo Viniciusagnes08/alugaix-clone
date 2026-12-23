@@ -237,6 +237,13 @@ export function installAdmin({
       return log('Reserva cancelada', target, reason);
     }
     if (!['create', 'edit'].includes(b.mode) || (b.mode === 'create' && b.id)) fail('Ação inválida.');
+    if (
+      r &&
+      db
+        .prepare("SELECT 1 FROM movements WHERE booking=? AND state NOT IN ('void','refunded')")
+        .get(r.id)
+    )
+      fail('Encerre as cobranças e confira os pagamentos antes de editar esta reserva.', 409);
     const { stayId, user, start, end, guests, total } = b;
     const stay =
       Number.isSafeInteger(stayId) &&

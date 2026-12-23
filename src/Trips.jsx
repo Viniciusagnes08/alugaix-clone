@@ -1,3 +1,4 @@
+import { GuestBill, useFinance } from './Payments';
 import React, { useState } from 'react';
 import { useSite, request, Modal } from './Store';
 import { readRequests, removeRequest, nightsBetween, todayISO } from './booking';
@@ -8,6 +9,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
   const [sim, setSim] = useState(readRequests),
     [selected, setSelected] = useState(null),
     [error, setError] = useState('');
+  const { data: finance, error: financeError, load } = useFinance(false, mine);
   const created = new URLSearchParams(path.split('?')[1]).get('nova');
   const rows = upcoming
     ? mine
@@ -45,6 +47,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
             : 'Reserva confirmada no Nó Stay. Nenhuma cobrança realizada.'}
         </p>
       )}
+      {financeError && <button onClick={load}>Recarregar pagamentos</button>}
       <div className="trips-list">
         {rows.map((r) => {
           const stay = list.find((s) => s.id === r.stayId);
@@ -77,6 +80,13 @@ export default function Trips({ path, navigate, upcoming = false }) {
                   </p>
                 )}
                 <strong>{money(r.total ?? stay.price * nights)}</strong>
+                {!r.local && (
+                  <GuestBill
+                    account={finance?.accounts.find((a) => a.id === r.id)}
+                    stay={stay}
+                    load={load}
+                  />
+                )}
                 <div className="trip-actions">
                   <button
                     onClick={() =>
@@ -124,7 +134,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
             {full(selected.start)} a {full(selected.end)} ·{' '}
             {selected.local
               ? 'A simulação será removida deste navegador.'
-              : 'As noites serão liberadas para outros hóspedes.'}
+              : 'As noites serão liberadas. Se já houver pagamento, a administração deverá conferir o estorno.'}
           </p>
           {error && <p role="alert">{error}</p>}
           <div className="sheet-actions">

@@ -1,3 +1,4 @@
+import { OwnerStatement } from './Payments';
 import React, { useState, useEffect, useRef } from 'react';
 import { useSite, request } from './Store';
 import { amenities, addDays, todayISO } from './rules';
@@ -212,6 +213,7 @@ export function Listing({ navigate }) {
   return (
     <main className="editor container">
       <h1>Meus imóveis</h1>
+      <OwnerStatement />
       {mine.map((s) => (
         <Schedule key={s.id} stay={s} />
       ))}

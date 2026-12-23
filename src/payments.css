@@ -1,0 +1,263 @@
+.pay-sheet.sheet {
+  width: min(530px, 100%);
+  margin-inline: auto;
+}
+.pay,
+.pay form,
+.payitem,
+.owner-money {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pay {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.pay p,
+.guest-pay span,
+.pay small {
+  margin: 0;
+  color: #62726c;
+  font-size: 13px;
+}
+.pay .alert-test {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #fff4df;
+  color: #865821;
+}
+.pay small,
+.pay-title b {
+  display: block;
+}
+.pay-bal,
+.payoptions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.pay-bal {
+  background: #ecf6f0;
+  color: #405c51;
+  padding: 16px;
+  border-radius: 14px;
+  font-size: 12px;
+}
+.pay-bal b {
+  display: block;
+  color: #134d3d;
+  font-size: 16px;
+}
+.pay .sharebox {
+  padding: 12px;
+  border-left: 3px solid #aecabc;
+  background: #f7f9f8;
+}
+.payitem {
+  gap: 8px;
+  border-top: 1px solid #e5ebe8;
+  padding-top: 14px;
+}
+.payitem > div:first-child,
+.payactions,
+.guest-pay,
+.paynav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.payitem > div:first-child {
+  justify-content: space-between;
+}
+.pay .ref {
+  font-size: 11px;
+}
+.payoptions {
+  grid-template-columns: 1fr 1fr;
+}
+.pay button,
+.guest-pay > button,
+.pay a,
+.pay input,
+.pay select {
+  font: inherit;
+  border: 1px solid #dce5e0;
+  background: #fff;
+  border-radius: 10px;
+  padding: 11px 13px;
+  min-width: 0;
+  color: #17372f;
+}
+.pay button,
+.guest-pay > button,
+.pay a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 13px;
+}
+.pay .paygo,
+.guest-pay > button,
+.pay a {
+  background: #105c4c;
+  color: white;
+  border-color: transparent;
+}
+.pay button:hover,
+.guest-pay > button:hover {
+  filter: brightness(0.94);
+}
+.pay button[aria-pressed='true'] {
+  background: #e8f6ed;
+  border-color: #105c4c;
+  color: #125341;
+}
+.pay label,
+.pay form {
+  display: grid;
+  gap: 10px;
+}
+.pay input,
+.pay select {
+  width: 100%;
+}
+.guest-pay {
+  margin: 16px 0;
+}
+.pay .pixarea {
+  display: grid;
+  gap: 7px;
+}
+.pay .pixarea img {
+  max-width: 200px;
+  display: block;
+  margin: auto;
+}
+.owner-money {
+  margin: 20px 0;
+  border: 1px solid #dae2de;
+  border-radius: 13px;
+  padding: 18px;
+}
+.owner-money:not([open]) {
+  display: block;
+}
+.owner-money summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.owner-money section {
+  padding: 15px 0;
+  border-top: 1px solid #dae2de;
+}
+.desk-pay > .box {
+  margin-bottom: 16px;
+}
+.ops .paynav {
+  margin: 20px 0;
+}
+.ops .paynav span {
+  margin-left: auto;
+  color: #61756a;
+  font-size: 12px;
+}
+.ops .paynav [aria-current] {
+  color: white;
+  background: #103b32;
+}
+.ops .desk-pay .kpis section {
+  display: grid;
+  gap: 12px;
+}
+.ops .desk-pay .kpis section:first-child {
+  background: #dff2e7;
+}
+.ops .desk-pay input[type='file'] {
+  margin: 16px 0;
+  max-width: 100%;
+}
+.ops .policy {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr 115px 115px auto;
+  align-items: end;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ops .policy input {
+  width: 100%;
+}
+.ops .policy label {
+  font-size: 12px;
+}
+.ops .policy b {
+  align-self: center;
+}
+@media (max-width: 740px) {
+  .ops .policy {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .ops .policy b,
+  .ops .policy button {
+    grid-column: 1/-1;
+  }
+  .ops .paynav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .ops .paynav span {
+    grid-column: 1/-1;
+    justify-self: start;
+    margin: 4px 0;
+  }
+  .pay-bal b {
+    font-size: 14px;
+  }
+  .pay-bal {
+    padding: 11px;
+    gap: 6px;
+  }
+  .ops .desk-pay .kpis section {
+    padding: 12px;
+  }
+  .ops .desk-pay .kpis strong {
+    overflow-wrap: anywhere;
+  }
+}
+.pay-sheet .pay .paygo {
+  background: #105c4c;
+  color: white;
+}
+.pay-sheet .pay form input,
+.pay-sheet .pay select {
+  width: 100%;
+}
+.pay-sheet .pay .payactions button {
+  white-space: normal;
+}
+.pay-sheet header button {
+  color: #152b26;
+}
+.pay-sheet .pay p {
+  margin: 0;
+}
+.pay-sheet .pay button[aria-pressed='false'] {
+  background: white;
+  border-color: #ccd6d3;
+  color: #294239;
+}
+.pay-sheet .pay form,
+.pay-sheet .pay .payitem {
+  min-width: 0;
+}
+.pay-sheet .pay label {
+  min-width: 0;
+}

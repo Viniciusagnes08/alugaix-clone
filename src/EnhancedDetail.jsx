@@ -309,7 +309,7 @@ export default function Detail({ id, path, navigate }) {
             {stay.demo
               ? 'Anúncio de exemplo. A reserva só vale neste sistema.'
               : 'Confirme para garantir as datas no Nó Stay.'}{' '}
-            Sem cobrança online.
+            Pagamento separado da confirmação.
           </small>
         </aside>
       </div>
@@ -389,8 +389,9 @@ export default function Detail({ id, path, navigate }) {
           </button>
           <Total stay={stay} price={price} />
           <p>
-            {stay.demo ? 'Imóvel fictício. A confirmação bloqueia as datas apenas neste sistema. ' : ''}
-            Sem cobrança online. Você pode cancelar em Minhas viagens até o dia da entrada.
+            {stay.demo ? 'Imóvel fictício. A confirmação bloqueia as datas apenas neste sistema. ' : ''}A
+            confirmação não debita nenhum valor. Consulte Pagamentos em Minhas viagens. Você pode
+            cancelar em Minhas viagens até o dia da entrada.
           </p>
           {(error || !valid) && (
             <p role="alert">{error || 'Essas datas ficaram indisponíveis. Edite o período.'}</p>

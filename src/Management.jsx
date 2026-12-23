@@ -1,3 +1,4 @@
+import { useFinance, cash } from './Payments';
 import React, { useState } from 'react';
 import { CalendarDays, Search, Pencil, ChevronRight } from 'lucide-react';
 import { useAdmin } from './Admin';
@@ -474,7 +475,9 @@ function Booking({ r, setDraft }) {
   );
 }
 function Detail({ r, send, busy }) {
-  const { users, stays, open } = useAdmin();
+  const { users, stays, open, go, setPeriod, setScope, setProperty } = useAdmin();
+  const { data: billing } = useFinance(true);
+  const balance = billing?.accounts.find((a) => a.id === r.id);
   const today = todayISO();
   return (
     <>
@@ -491,6 +494,19 @@ function Detail({ r, send, busy }) {
         {money(r.total)} · {status(r)}
       </b>
       <p>Código {r.id}</p>
+      {balance && (
+        <button
+          type="button"
+          onClick={() => {
+            setScope(stays[r.stayId].demo ? 'exemplos' : 'reais');
+            setProperty(String(r.stayId));
+            setPeriod([r.start, r.start]);
+            go('financeiro');
+          }}
+        >
+          {balance.status} · {cash(balance.received)} liquidados · Ver financeiro
+        </button>
+      )}
       {[
         ['arrival', 'Entrada'],
         ['departure', 'Saída'],
