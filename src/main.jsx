@@ -147,9 +147,11 @@ function Home({ navigate }) {
         </Link>
       </div>
       <div className="cards-grid">
-        {stays.map((stay) => (
-          <Card key={stay.id} stay={stay} navigate={navigate} />
-        ))}
+        {stays
+          .filter((s) => !s.paused)
+          .map((stay) => (
+            <Card key={stay.id} stay={stay} navigate={navigate} />
+          ))}
       </div>
       <section className="owner-cta">
         <div>
@@ -224,9 +226,11 @@ function Subscription({ navigate }) {
         <h2>Encontre seu próximo lugar</h2>
       </div>
       <div className="cards-grid">
-        {stays.map((s) => (
-          <Card stay={s} key={s.id} navigate={navigate} />
-        ))}
+        {stays
+          .filter((s) => !s.paused)
+          .map((s) => (
+            <Card stay={s} key={s.id} navigate={navigate} />
+          ))}
       </div>
     </main>
   );
@@ -265,13 +269,20 @@ function Contact({ navigate }) {
   );
 }
 
+const Admin = React.lazy(() => import('./Admin'));
 function App() {
   const { list, likes } = useSite();
   const [path, navigate] = usePath();
   const pathname = path.split('?')[0];
   useEffect(() => {
-    document.title = `${pathname === '/' ? 'Estadias para se sentir em casa' : pathname === '/buscar' ? 'Buscar estadias' : pathname === '/proprietarios' ? 'Para proprietários' : pathname === '/assinatura' ? 'Moradia por assinatura' : list.find((s) => pathname === '/imovel/' + s.id)?.name || { '/anunciar': 'Meus imóveis', '/entrar': 'Minha conta', '/viagens': 'Minhas viagens', '/estadia': 'Área do hóspede', '/favoritos': 'Favoritos' }[pathname] || 'Estadias'} · Nó Stay`;
+    document.title = `${pathname === '/' ? 'Estadias para se sentir em casa' : pathname === '/buscar' ? 'Buscar estadias' : pathname === '/proprietarios' ? 'Para proprietários' : pathname === '/assinatura' ? 'Moradia por assinatura' : list.find((s) => pathname === '/imovel/' + s.id)?.name || { '/admin': 'Administração', '/anunciar': 'Meus imóveis', '/entrar': 'Minha conta', '/viagens': 'Minhas viagens', '/estadia': 'Área do hóspede', '/favoritos': 'Favoritos' }[pathname] || 'Estadias'} · Nó Stay`;
   }, [pathname]);
+  if (pathname === '/admin')
+    return (
+      <React.Suspense fallback={<p className="status-bar">Abrindo administração…</p>}>
+        <Admin path={path} navigate={navigate} />
+      </React.Suspense>
+    );
   let page;
   if (pathname === '/') page = <Home navigate={navigate} />;
   else if (pathname === '/buscar')
@@ -303,9 +314,9 @@ function App() {
     page = (
       <Simple title="Privacidade" navigate={navigate}>
         <p className="intro">
-          O servidor armazena nome, e-mail, senha protegida e reservas da sua conta. Fotos e informações
-          dos anúncios são públicas. As simulações e os favoritos ficam neste navegador. O mapa usa
-          OpenStreetMap.
+          O servidor armazena dados de cadastro, senha protegida, histórico de atividades e reservas. A
+          administração pode consultar e atualizar esses dados. Fotos e informações dos anúncios são
+          públicas. As simulações e os favoritos ficam neste navegador. O mapa usa OpenStreetMap.
         </p>
       </Simple>
     );

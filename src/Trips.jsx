@@ -11,7 +11,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
   const created = new URLSearchParams(path.split('?')[1]).get('nova');
   const rows = upcoming
     ? mine
-        .filter((r) => !r.cancelled && r.end >= todayISO())
+        .filter((r) => !r.cancelled && !r.departure && r.end >= todayISO())
         .sort((a, b) => a.start.localeCompare(b.start))
     : [...mine, ...sim.map((row) => ({ ...row, local: true }))];
   async function cancel() {
@@ -59,7 +59,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
                     ? 'Simulação neste navegador'
                     : r.cancelled
                       ? 'Cancelada'
-                      : r.end <= todayISO()
+                      : r.departure || r.end <= todayISO()
                         ? 'Concluída'
                         : 'Confirmada'}
                   {stay.demo ? ' · Imóvel de exemplo' : ''}
@@ -91,7 +91,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
                   >
                     Ver imóvel
                   </button>
-                  {(r.local || (!r.cancelled && r.start >= todayISO())) && (
+                  {(r.local || (!r.cancelled && !r.arrival && r.start >= todayISO())) && (
                     <button
                       onClick={() => {
                         setSelected(r);

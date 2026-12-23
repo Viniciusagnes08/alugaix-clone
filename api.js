@@ -1,3 +1,4 @@
+import { installAdmin, migrate, record, tokenHash } from './admin.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { DatabaseSync } from 'node:sqlite';
@@ -98,6 +99,7 @@ export function createApi(file) {
   const ranges = () =>
     db.prepare('SELECT stayId,start,end FROM bookings WHERE cancelled=0 AND end>?').all(todayISO());
   transaction(() => {
+    migrate(db);
     for (const s of stays) {
       if (getStay(s.id)) continue;
       const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
@@ -134,7 +136,7 @@ export function createApi(file) {
     req.token = digest(req.headers.cookie?.match(/(?:^|;\s*)nostay=([a-f0-9]{64})(?:;|$)/)?.[1] || '');
     req.account = db
       .prepare(
-        'SELECT id,name,email FROM users JOIN sessions ON sessions.user=users.id WHERE token=? AND expires>?',
+        'SELECT id,name,email,admin FROM users JOIN sessions ON sessions.user=users.id WHERE disabled=0 AND token=? AND expires>?',
       )
       .get(req.token, Date.now());
     next();
@@ -152,7 +154,7 @@ export function createApi(file) {
     const list = db
       .prepare('SELECT * FROM listings ORDER BY id')
       .all()
-      .map((row) => ({ ...asStay(row), mine: row.owner === user?.id }));
+      .map((row) => ({ ...asStay(row), paused: !!row.paused, mine: row.owner === user?.id }));
     const blocks = user
       ? db
           .prepare(
@@ -168,7 +170,7 @@ export function createApi(file) {
     limit: 30,
     message: { error: 'Muitas tentativas. Aguarde alguns minutos.' },
   });
-  api.post(['/register', '/login'], authLimit, json, async (req, res) => {
+  api.post(['/register', '/login', '/accept'], authLimit, json, async (req, res) => {
     const email = clean(req.body.email, 254).toLowerCase(),
       name = clean(req.body.name, 70),
       password = req.body.password;
@@ -179,11 +181,26 @@ export function createApi(file) {
       password.length > 128
     )
       fail('Use um e-mail válido e uma senha de 10 a 128 caracteres.');
-    const existing = db.prepare('SELECT id,salt,hash FROM users WHERE email=?').get(email);
-    const salt = existing?.salt || randomBytes(16).toString('hex');
+    const existing = db
+      .prepare('SELECT id,salt,hash,disabled,pending FROM users WHERE email=?')
+      .get(email);
+    const salt = (req.path !== '/accept' && existing?.salt) || randomBytes(16).toString('hex');
     const hash = await derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 67108864 });
     let id = existing?.id;
-    if (req.path === '/register') {
+    if (req.path === '/accept') {
+      transaction(() => {
+        if (
+          !existing?.pending ||
+          existing.disabled ||
+          !db
+            .prepare('DELETE FROM invites WHERE user=? AND digest=? AND expires>?')
+            .run(id, tokenHash(clean(req.body.code)), Date.now()).changes
+        )
+          fail('Convite inválido ou expirado.', 403);
+        db.prepare('UPDATE users SET pending=0,salt=?,hash=? WHERE id=?').run(salt, hash, id);
+        record(db, id, 'Convite aceito', 'Conta #' + id);
+      });
+    } else if (req.path === '/register') {
       if (name.length < 2) fail('Informe seu nome.');
       if (
         !db
@@ -192,7 +209,12 @@ export function createApi(file) {
       )
         fail('Este e-mail já está cadastrado.', 409);
       id = db.prepare('SELECT id FROM users WHERE email=?').get(email).id;
-    } else if (!existing || !timingSafeEqual(hash, existing.hash))
+    } else if (
+      !existing ||
+      existing.pending ||
+      existing.disabled ||
+      !timingSafeEqual(hash, existing.hash)
+    )
       fail('E-mail ou senha incorretos.', 401);
     const token = randomBytes(32).toString('hex'),
       ttl = 7 * 86400000;
@@ -215,6 +237,7 @@ export function createApi(file) {
   api.use((req, res, next) =>
     req.account ? next() : res.status(401).json({ error: 'Entre na sua conta para continuar.' }),
   );
+  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount });
   api.post(
     '/listings',
     rateLimit({ limit: 15, windowMs: 600000 }),
@@ -229,6 +252,7 @@ export function createApi(file) {
       listing.image = listing.photos[0];
       const id = transaction(() => {
         for (const [key, data] of photos) db.prepare('INSERT INTO photos VALUES(?,?)').run(key, data);
+        record(db, req.account.id, 'Imóvel cadastrado', listing.name);
         return db
           .prepare('INSERT INTO listings(owner,data) VALUES(?,?)')
           .run(req.account.id, JSON.stringify(listing)).lastInsertRowid;
@@ -241,9 +265,24 @@ export function createApi(file) {
     const id = Number(req.params.id);
     transaction(() => {
       const stay = asStay(
-        db.prepare('SELECT * FROM listings WHERE id=? AND owner=?').get(id, req.account.id),
+        db
+          .prepare('SELECT * FROM listings WHERE id=? AND (owner=? OR ?=1)')
+          .get(id, req.account.id, req.account.admin),
       );
       if (!stay) fail('Imóvel não encontrado.', 404);
+      if (!['block', 'release', 'rate', 'reset'].includes(mode)) fail('Ação desconhecida.');
+      record(
+        db,
+        req.account.id,
+        {
+          release: 'Bloqueio removido',
+          block: 'Noites bloqueadas',
+          rate: 'Tarifa especial',
+          reset: 'Tarifa restaurada',
+        }[mode],
+        stay.name,
+        mode === 'release' ? '' : start + ' a ' + end,
+      );
       if (mode === 'release') {
         if (
           typeof blockId !== 'string' ||
@@ -280,7 +319,9 @@ export function createApi(file) {
     const { stayId, start, end, guests, total } = req.body;
     const id = randomUUID();
     transaction(() => {
-      const stay = integer(stayId, 1, Number.MAX_SAFE_INTEGER) && getStay(stayId);
+      const stay =
+        integer(stayId, 1, Number.MAX_SAFE_INTEGER) &&
+        asStay(db.prepare('SELECT * FROM listings WHERE id=? AND paused=0').get(stayId));
       if (!stay || !integer(guests, 1, stay.guests)) fail('Confira o imóvel e o número de hóspedes.');
       checkDates(start, end);
       const price = quote(stay, start, end);
@@ -290,33 +331,37 @@ export function createApi(file) {
       db.prepare(
         'INSERT INTO bookings(id,stayId,user,start,end,guests,total) VALUES(?,?,?,?,?,?,?)',
       ).run(id, stayId, req.account.id, start, end, guests, price.total);
+      record(db, req.account.id, 'Reserva pelo site', stay.name + ' · ' + id.slice(0, 8));
     });
     res.status(201).json({ id });
   });
   api.post('/bookings/:id/cancel', json, (req, res) => {
-    if (
-      !db
-        .prepare('UPDATE bookings SET cancelled=1 WHERE id=? AND user=? AND cancelled=0 AND start>=?')
-        .run(req.params.id, req.account.id, todayISO()).changes
-    )
-      fail('Esta reserva não pode ser cancelada.', 409);
+    transaction(() => {
+      if (
+        !db
+          .prepare(
+            'UPDATE bookings SET cancelled=1 WHERE id=? AND user=? AND cancelled=0 AND arrival IS NULL AND start>=?',
+          )
+          .run(req.params.id, req.account.id, todayISO()).changes
+      )
+        fail('Esta reserva não pode ser cancelada.', 409);
+      record(db, req.account.id, 'Cancelamento pelo hóspede', req.params.id.slice(0, 8));
+    });
     res.json({ ok: true });
   });
   api.use((req, res) => res.status(404).json({ error: 'Recurso não encontrado.' }));
   api.use((err, req, res, next) => {
     const code = err.status || 500;
-    res
-      .status(code)
-      .json({
-        error:
-          code === 413
-            ? 'Envie até 12 MB em fotos.'
-            : code === 500
-              ? 'Falha no servidor. Tente novamente.'
-              : err.type
-                ? 'Dados inválidos.'
-                : err.message,
-      });
+    res.status(code).json({
+      error:
+        code === 413
+          ? 'Envie até 12 MB em fotos.'
+          : code === 500
+            ? 'Falha no servidor. Tente novamente.'
+            : err.type
+              ? 'Dados inválidos.'
+              : err.message,
+    });
   });
   return { api, close: () => db.close() };
 }

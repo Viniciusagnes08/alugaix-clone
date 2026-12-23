@@ -93,6 +93,7 @@ export function filterStays(list, f, rows = [], today = todayISO()) {
   const terms = normalize(f.query).split(/\s+/);
   const cost = (s) => quote(s, f.start, f.end)?.total ?? s.price;
   const out = list.filter((s) => {
+    if(s.paused)return false;
     const title = normalize([s.name, s.city, s.area].join(' '));
     return (
       (!f.city || normalize(f.city) === normalize(s.city)) &&

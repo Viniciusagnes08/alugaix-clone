@@ -31,6 +31,30 @@ O servidor Node atende a interface e a API na mesma origem. A pasta `dist` sozin
 
 As reservas valem somente para esta instalação. Não há cobrança, sincronização com canais externos ou equipe de atendimento conectada. A página de assinatura permite selecionar períodos longos sem cobrança recorrente.
 
+## Painel administrativo
+
+Acesse [o painel local](http://localhost:4173/admin). Para a primeira configuração em uma instalação nova, execute `npm run admin:init` no servidor, usando o mesmo diretório de dados do aplicativo. O comando prepara o banco e grava um código aleatório no arquivo privado `ativar-admin.txt` ao lado de `stay.sqlite`. Guarde esse arquivo fora do repositório e das pastas públicas.
+
+1. Abra `/admin`, escolha **Entrar ou criar conta** e use uma conta sob seu controle.
+2. Confira o e-mail exibido e cole o código local em **Configurar o primeiro administrador**. O código expira em sete dias. Repetir o comando antes da ativação invalida o anterior.
+3. Após ativar, entre pelo menu **Painel administrativo**. O código usado perde a validade e o comando recusa gerar outro enquanto houver administrador. A primeira pessoa a se cadastrar não recebe permissões automáticas.
+
+As migrações acrescentam campos e tabelas ao banco atual. Antes de atualizar uma instalação com dados próprios, faça uma cópia consistente do SQLite e mantenha-a fora da aplicação.
+
+### Gerenciar a operação
+
+- **Hóspedes e proprietários** permitem consultar contas, registrar telefone e notas internas, administrar acesso e criar cadastros. A equipe pode reservar em nome de um convidado antes do primeiro login. O convite é exibido uma vez e deve ser compartilhado em particular. Em **Entrar → Tenho um convite**, a pessoa informa o código, o e-mail cadastrado e a senha escolhida. O código vence em sete dias. Renovar um convite invalida o anterior. Não há envio automático.
+- **Acessos** ficam protegidos na API. Administradores têm acesso integral. A mudança de permissão encerra as sessões da conta alterada. É necessário verificar a identidade da pessoa antes de promover uma conta, pois o cadastro aberto não valida o e-mail. O administrador não pode suspender a si próprio. Suspensões preservam os registros históricos.
+- **Imóveis** usa o cadastro de anúncios existente e permite vincular um proprietário, editar dados e tarifas, definir bloqueios e pausar novas reservas. Uma conta aparece em Proprietários se marcada como tal ou vinculada a um anúncio. É o vínculo que permite gerenciar o calendário. O anúncio pausado continua acessível pelo endereço direto para consulta de estadias.
+- **Reservas** permite criar, reagendar, cancelar com motivo e registrar check-in e check-out. Alterações recalculam o total pelo preço atual. A saída antecipada conserva o valor original e as noites contratadas. Em **Atividade**, a equipe consulta as últimas 300 movimentações registradas.
+- **Relatórios** oferece impressão e CSV em UTF-8 com separador de ponto e vírgula para desempenho, valores, reservas ou ocupação diária. Os arquivos podem incluir dados pessoais. Guarde-os em local privado.
+
+### Indicadores
+
+Os filtros de data incluem os dois dias selecionados e aceitam até 366 dias. A saída da estadia não ocupa uma noite. A ocupação usa noites reservadas divididas pelo inventário do período menos as noites bloqueadas. A base usa os imóveis atualmente cadastrados, inclusive os pausados, sem reconstruir o histórico de publicação. Reservas que atravessam o período ocupam somente as noites dentro do intervalo.
+
+Os valores contratados são atribuídos integralmente à data prevista de entrada, incluindo a limpeza. O ticket médio divide o valor pelas reservas válidas com entrada no intervalo. Cancelamentos aparecem separadamente, também pela data prevista de entrada. O relatório de reservas inclui todas as estadias que cruzam o intervalo e identifica as canceladas. Não há conciliação de pagamentos. Se houver imóveis cadastrados, o painel inicia com eles selecionados e separa os exemplos por filtro.
+
 ## Dados e operação
 
 O banco é criado automaticamente em `%LOCALAPPDATA%\NoStay\stay.sqlite` no Windows ou `~/.local/share/NoStay/stay.sqlite` nos demais sistemas. Defina `NOSTAY_DATA` para escolher outro diretório persistente fora de `dist` e `public`. Contas, sessões, anúncios, imagens enviadas, bloqueios e reservas ficam no banco. Os exemplos são inseridos uma vez. Para fazer uma cópia, encerre o servidor e preserve o diretório de dados completo.

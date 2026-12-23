@@ -132,7 +132,8 @@ export default function Detail({ id, path, navigate }) {
   const simulated = readRequests().some(
     (r) => r.stayId === stay.id && r.start === start && r.end === end,
   );
-  const free = price && end <= addDays(todayISO(), 730) && available(stay.id, start, end, ranges);
+  const free =
+    !stay.paused && price && end <= addDays(todayISO(), 730) && available(stay.id, start, end, ranges);
   const valid = free && guests <= stay.guests;
   const href = '/imovel/' + stay.id + searchURL({ ...initial, start, end, guests }).slice(7);
   const close = () => setPanel('');
@@ -142,13 +143,23 @@ export default function Detail({ id, path, navigate }) {
   };
   const cta = saved
     ? 'Ver minha reserva'
-    : !free
-      ? 'Escolher datas'
-      : guests > stay.guests
-        ? 'Ajustar hóspedes'
-        : 'Revisar reserva';
+    : stay.paused
+      ? 'Buscar outras estadias'
+      : !free
+        ? 'Escolher datas'
+        : guests > stay.guests
+          ? 'Ajustar hóspedes'
+          : 'Revisar reserva';
   const proceed = () =>
-    saved ? navigate('/viagens') : !free ? open('in') : !valid ? open('people') : open('review');
+    saved
+      ? navigate('/viagens')
+      : stay.paused
+        ? navigate('/buscar')
+        : !free
+          ? open('in')
+          : !valid
+            ? open('people')
+            : open('review');
   async function reserve() {
     if (!user) return navigate(loginFor(href + '&revisar=1'));
     setBusy(true);
@@ -184,6 +195,9 @@ export default function Detail({ id, path, navigate }) {
   };
   return (
     <main className="container detail">
+      {stay.paused && (
+        <p role="status">Anúncio pausado para novas reservas. Reservas existentes continuam válidas.</p>
+      )}
       <div className="detail-head">
         <div>
           <h1>{stay.name}</h1>

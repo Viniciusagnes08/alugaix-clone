@@ -7,7 +7,8 @@ import BookingCalendar from './BookingCalendar';
 import { formatDate, readFilters } from './booking';
 
 export default function EnhancedSearchBar({ path, navigate, Link }) {
-  const { user, refresh, list } = useSite();
+  const { user, refresh, list: all } = useSite();
+  const list = all.filter((s) => !s.paused);
   const [checkout, setCheckout] = useState(false);
   const [filters, setFilters] = useState(() => readFilters(path));
   const [open, setOpen] = useState('');
@@ -293,6 +294,7 @@ export default function EnhancedSearchBar({ path, navigate, Link }) {
                     </Link>
                   )}
                   {[
+                    ...(user?.admin ? [['admin', 'Painel administrativo']] : []),
                     ['buscar', 'Buscar estadias'],
                     ['favoritos', 'Favoritos'],
                     ['viagens', 'Minhas viagens'],

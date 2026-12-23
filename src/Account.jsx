@@ -7,17 +7,21 @@ import L from 'leaflet';
 export const loginFor = (path) => '/entrar?voltar=' + encodeURIComponent(path);
 export function Login({ navigate, path }) {
   const { user, refresh } = useSite();
+  const [invited, setInvited] = useState(() => new URLSearchParams(path.split('?')[1]).has('convite'));
   const [join, setJoin] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const back = new URLSearchParams(path.split('?')[1]).get('voltar');
-  const next = /^\/(imovel\/\d+|anunciar|viagens|buscar)(\?|$)/.test(back) ? back : '/viagens';
+  const next = /^\/(imovel\/\d+|anunciar|viagens|buscar|admin)(\?|$)/.test(back) ? back : '/viagens';
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
     setError('');
     try {
-      await request(join ? 'register' : 'login', Object.fromEntries(new FormData(e.currentTarget)));
+      await request(
+        invited ? 'accept' : join ? 'register' : 'login',
+        Object.fromEntries(new FormData(e.currentTarget)),
+      );
       await refresh();
       navigate(next);
     } catch (e) {
@@ -38,13 +42,19 @@ export function Login({ navigate, path }) {
   return (
     <main className="auth-page">
       <div className="login-card">
-        <h1>{join ? 'Criar conta' : 'Entrar na conta'}</h1>
+        <h1>{invited ? 'Aceitar convite' : join ? 'Criar conta' : 'Entrar na conta'}</h1>
         <p>
           {back?.startsWith('/imovel/')
             ? 'Suas datas estão guardadas. Entre para revisar a reserva.'
             : 'Acompanhe suas viagens e cadastre seus imóveis.'}
         </p>
         <form onSubmit={submit}>
+          {invited && (
+            <label>
+              Código do convite
+              <input name="code" type="password" required autoComplete="off" />
+            </label>
+          )}
           {join && (
             <label>
               Nome
@@ -63,24 +73,37 @@ export function Login({ navigate, path }) {
               name="password"
               minLength="10"
               maxLength="128"
-              autoComplete={join ? 'new-password' : 'current-password'}
+              autoComplete={invited || join ? 'new-password' : 'current-password'}
               placeholder="Pelo menos 10 caracteres"
             />
           </label>
           {error && <span role="alert">{error}</span>}
           <button className="black-button" disabled={busy}>
-            {busy ? 'Aguarde…' : join ? 'Criar conta' : 'Entrar'}
+            {busy ? 'Aguarde…' : invited ? 'Definir senha e entrar' : join ? 'Criar conta' : 'Entrar'}
           </button>
         </form>
         <button
           className="plain"
           onClick={() => {
-            setJoin(!join);
+            setInvited(false);
+            setJoin(!invited && !join);
             setError('');
           }}
         >
-          {join ? 'Já tenho uma conta' : 'Criar uma conta'}
+          {invited || join ? 'Já tenho uma conta' : 'Criar uma conta'}
         </button>
+        {!invited && (
+          <button
+            className="plain"
+            onClick={() => {
+              setJoin(false);
+              setInvited(true);
+              setError('');
+            }}
+          >
+            Tenho um convite
+          </button>
+        )}
       </div>
     </main>
   );
@@ -291,8 +314,11 @@ export function Listing({ navigate }) {
   );
 }
 const dateLabel = (s) => s.split('-').reverse().join('/');
-function Schedule({ stay }) {
-  const { ranges, blocks, refresh } = useSite();
+export function Schedule({ stay, adminData, onRefresh, selectedDay }) {
+  const site = useSite();
+  const ranges = site.ranges,
+    blocks = adminData ? adminData.bookings.filter((r) => !r.user && !r.cancelled) : site.blocks;
+  const refresh = onRefresh || site.refresh;
   const [mode, setMode] = useState('block'),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -329,8 +355,9 @@ function Schedule({ stay }) {
       <a className="mine" href={'/imovel/' + stay.id}>
         <img src={stay.image} alt="" />
         {stay.name} · {stay.city}
+        {stay.paused ? ' · Pausado' : ''}
       </a>
-      <details>
+      <details open={adminData ? true : undefined}>
         <summary>Disponibilidade e diárias</summary>
         <p>
           Diária base de {money(stay.price)}. A data de saída não entra no período. Reservas confirmadas
@@ -361,11 +388,25 @@ function Schedule({ stay }) {
           <div className="pair">
             <label>
               Entrada
-              <input required name="start" type="date" min={today} max={addDays(limit, -1)} />
+              <input
+                required
+                name="start"
+                defaultValue={selectedDay >= today ? selectedDay : undefined}
+                type="date"
+                min={today}
+                max={addDays(limit, -1)}
+              />
             </label>
             <label>
               Saída
-              <input required name="end" type="date" min={addDays(today, 1)} max={limit} />
+              <input
+                required
+                name="end"
+                defaultValue={selectedDay >= today ? addDays(selectedDay, 1) : undefined}
+                type="date"
+                min={addDays(today, 1)}
+                max={limit}
+              />
             </label>
           </div>
           {mode === 'rate' && (
