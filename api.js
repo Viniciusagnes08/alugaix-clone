@@ -1,0 +1,322 @@
+import express from 'express';
+import { rateLimit } from 'express-rate-limit';
+import { DatabaseSync } from 'node:sqlite';
+import { randomBytes, scrypt, timingSafeEqual, createHash, randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
+import sharp from 'sharp';
+import { stays } from './src/data.js';
+import { available, amenities, addDays, quote, todayISO, validDate } from './src/rules.js';
+
+const derive = promisify(scrypt);
+const digest = (s) => createHash('sha256').update(s).digest('hex');
+const fail = (message, status = 400) => {
+  throw Object.assign(new Error(message), { status });
+};
+const integer = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+const amount = (v) =>
+  Number.isFinite(v) && v >= 0 && v <= 100000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+function checkDates(start, end) {
+  const today = todayISO();
+  if (!validDate(start) || !validDate(end) || start < today || end <= start || end > addDays(today, 730))
+    fail('Escolha datas válidas nos próximos dois anos.');
+}
+const clean = (s, max = 100) => (typeof s === 'string' ? s.trim().slice(0, max) : '');
+const asStay = (r) => r && { ...JSON.parse(r.data), id: r.id };
+function validateListing(b) {
+  const listing = {
+    name: clean(b.name),
+    city: clean(b.city),
+    area: clean(b.area),
+    description: clean(b.description, 2500),
+  };
+  if (Object.values(listing).some((x) => x.length < 2))
+    fail('Preencha nome, cidade, bairro e descrição.');
+  for (const k of ['guests', 'beds', 'rooms', 'baths']) {
+    if (!integer(b[k], 1, k === 'guests' ? 16 : 40))
+      fail('Confira a capacidade e a quantidade de cômodos.');
+    listing[k] = b[k];
+  }
+  if (!amount(b.price) || !b.price || !amount(b.cleaning))
+    fail('Confira o valor da diária e da limpeza.');
+  if (
+    !Number.isFinite(b.lat) ||
+    !Number.isFinite(b.lng) ||
+    Math.abs(b.lat) > 85 ||
+    Math.abs(b.lng) > 180
+  )
+    fail('Marque o imóvel no mapa.');
+  if (!Array.isArray(b.features) || !b.features.every((x) => amenities.includes(x)))
+    fail('Confira as comodidades.');
+  return {
+    ...listing,
+    lat: b.lat,
+    lng: b.lng,
+    price: b.price,
+    cleaning: b.cleaning,
+    features: b.features,
+    rates: {},
+    rating: 0,
+    reviews: 0,
+  };
+}
+async function photo(buffer) {
+  if (typeof buffer !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/.test(buffer))
+    fail('Selecione fotos JPG, PNG ou WebP.');
+  try {
+    return await sharp(Buffer.from(buffer.split(',')[1], 'base64'), { limitInputPixels: 32000000 })
+      .rotate()
+      .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 84 })
+      .toBuffer();
+  } catch {
+    fail('Não foi possível processar a foto selecionada.');
+  }
+}
+export function createApi(file) {
+  const db = new DatabaseSync(file);
+  db.exec(
+    'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;' +
+      'CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,salt TEXT NOT NULL,hash BLOB NOT NULL);' +
+      'CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user INTEGER REFERENCES users,expires INTEGER NOT NULL);' +
+      'CREATE TABLE IF NOT EXISTS listings(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES users,data TEXT NOT NULL);' +
+      'CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY,content BLOB NOT NULL);' +
+      'CREATE TABLE IF NOT EXISTS bookings(id TEXT PRIMARY KEY,stayId INTEGER NOT NULL REFERENCES listings,user INTEGER REFERENCES users,start TEXT NOT NULL,end TEXT NOT NULL,guests INTEGER,total REAL,cancelled INTEGER DEFAULT 0,CHECK(start<end));' +
+      'CREATE INDEX IF NOT EXISTS stayDates ON bookings(stayId,start,end) WHERE cancelled=0;',
+  );
+  function transaction(fn) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  const getStay = (id) => asStay(db.prepare('SELECT * FROM listings WHERE id=?').get(id));
+  const ranges = () =>
+    db.prepare('SELECT stayId,start,end FROM bookings WHERE cancelled=0 AND end>?').all(todayISO());
+  transaction(() => {
+    for (const s of stays) {
+      if (getStay(s.id)) continue;
+      const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
+      const rates = {
+        [addDays(todayISO(), 3)]: Math.round(s.price * 0.9),
+        [addDays(todayISO(), 4)]: Math.round(s.price * 0.9),
+      };
+      db.prepare('INSERT INTO listings(id,data) VALUES(?,?)').run(
+        s.id,
+        JSON.stringify({ ...s, features, photos: [s.image], rates, cleaning: 0, demo: true }),
+      );
+      for (const [n, len] of [
+        [5 + (s.id % 5) * 2, 2],
+        [19 + (s.id % 4) * 3, 3],
+      ])
+        db.prepare('INSERT INTO bookings(id,stayId,start,end) VALUES(?,?,?,?)').run(
+          randomUUID(),
+          s.id,
+          addDays(todayISO(), n),
+          addDays(todayISO(), n + len),
+        );
+    }
+  });
+  const api = express.Router();
+  api.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (
+      req.method !== 'GET' &&
+      (!req.is('application/json') ||
+        req.get('X-Nostay') !== '1' ||
+        (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host))
+    )
+      return res.status(403).json({ error: 'Origem inválida.' });
+    req.token = digest(req.headers.cookie?.match(/(?:^|;\s*)nostay=([a-f0-9]{64})(?:;|$)/)?.[1] || '');
+    req.account = db
+      .prepare(
+        'SELECT id,name,email FROM users JOIN sessions ON sessions.user=users.id WHERE token=? AND expires>?',
+      )
+      .get(req.token, Date.now());
+    next();
+  });
+  api.get('/photos/:id', (req, res) => {
+    const p = db.prepare('SELECT content FROM photos WHERE id=?').get(req.params.id);
+    if (!p) fail('Foto não encontrada.', 404);
+    res.type('webp').set('Cache-Control', 'public, max-age=86400').send(Buffer.from(p.content));
+  });
+  api.get('/state', (req, res) => {
+    const user = req.account;
+    const mine = user
+      ? db.prepare('SELECT * FROM bookings WHERE user=? ORDER BY rowid DESC').all(user.id)
+      : [];
+    const list = db
+      .prepare('SELECT * FROM listings ORDER BY id')
+      .all()
+      .map((row) => ({ ...asStay(row), mine: row.owner === user?.id }));
+    const blocks = user
+      ? db
+          .prepare(
+            'SELECT b.id,b.stayId,b.start,b.end FROM bookings b JOIN listings l ON l.id=b.stayId WHERE l.owner=? AND b.user IS NULL AND b.cancelled=0 AND b.end>? ORDER BY b.start',
+          )
+          .all(user.id, todayISO())
+      : [];
+    res.json({ user: user || null, list, ranges: ranges(), mine, blocks });
+  });
+  const json = express.json({ limit: '16kb' });
+  const authLimit = rateLimit({
+    windowMs: 600000,
+    limit: 30,
+    message: { error: 'Muitas tentativas. Aguarde alguns minutos.' },
+  });
+  api.post(['/register', '/login'], authLimit, json, async (req, res) => {
+    const email = clean(req.body.email, 254).toLowerCase(),
+      name = clean(req.body.name, 70),
+      password = req.body.password;
+    if (
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      typeof password !== 'string' ||
+      password.length < 10 ||
+      password.length > 128
+    )
+      fail('Use um e-mail válido e uma senha de 10 a 128 caracteres.');
+    const existing = db.prepare('SELECT id,salt,hash FROM users WHERE email=?').get(email);
+    const salt = existing?.salt || randomBytes(16).toString('hex');
+    const hash = await derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 67108864 });
+    let id = existing?.id;
+    if (req.path === '/register') {
+      if (name.length < 2) fail('Informe seu nome.');
+      if (
+        !db
+          .prepare('INSERT OR IGNORE INTO users(name,email,salt,hash) VALUES(?,?,?,?)')
+          .run(name, email, salt, hash).changes
+      )
+        fail('Este e-mail já está cadastrado.', 409);
+      id = db.prepare('SELECT id FROM users WHERE email=?').get(email).id;
+    } else if (!existing || !timingSafeEqual(hash, existing.hash))
+      fail('E-mail ou senha incorretos.', 401);
+    const token = randomBytes(32).toString('hex'),
+      ttl = 7 * 86400000;
+    db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(req.token, Date.now());
+    db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token), id, Date.now() + ttl);
+    res
+      .cookie('nostay', token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: req.secure || process.env.SECURE_COOKIE === '1',
+        maxAge: ttl,
+        path: '/',
+      })
+      .json({ ok: true });
+  });
+  api.post('/logout', (req, res) => {
+    db.prepare('DELETE FROM sessions WHERE token=?').run(req.token);
+    res.clearCookie('nostay', { path: '/' }).json({ ok: true });
+  });
+  api.use((req, res, next) =>
+    req.account ? next() : res.status(401).json({ error: 'Entre na sua conta para continuar.' }),
+  );
+  api.post(
+    '/listings',
+    rateLimit({ limit: 15, windowMs: 600000 }),
+    express.json({ limit: '18mb' }),
+    async (req, res) => {
+      const listing = validateListing(req.body);
+      if (!Array.isArray(req.body.photos) || !integer(req.body.photos.length, 1, 10))
+        fail('Escolha de 1 a 10 fotos.');
+      const photos = [];
+      for (const src of req.body.photos) photos.push([randomUUID(), await photo(src)]);
+      listing.photos = photos.map(([key]) => '/api/photos/' + key);
+      listing.image = listing.photos[0];
+      const id = transaction(() => {
+        for (const [key, data] of photos) db.prepare('INSERT INTO photos VALUES(?,?)').run(key, data);
+        return db
+          .prepare('INSERT INTO listings(owner,data) VALUES(?,?)')
+          .run(req.account.id, JSON.stringify(listing)).lastInsertRowid;
+      });
+      res.status(201).json({ id });
+    },
+  );
+  api.post('/listings/:id/calendar', json, (req, res) => {
+    const { mode, start, end, price, blockId } = req.body;
+    const id = Number(req.params.id);
+    transaction(() => {
+      const stay = asStay(
+        db.prepare('SELECT * FROM listings WHERE id=? AND owner=?').get(id, req.account.id),
+      );
+      if (!stay) fail('Imóvel não encontrado.', 404);
+      if (mode === 'release') {
+        if (
+          typeof blockId !== 'string' ||
+          !db
+            .prepare(
+              'UPDATE bookings SET cancelled=1 WHERE stayId=? AND id=? AND user IS NULL AND cancelled=0',
+            )
+            .run(id, blockId).changes
+        )
+          fail('Bloqueio não encontrado.', 404);
+        return;
+      }
+      checkDates(start, end);
+      if (mode === 'block') {
+        if (!available(id, start, end, ranges())) fail('Já há noites ocupadas neste período.', 409);
+        db.prepare('INSERT INTO bookings(id,stayId,start,end) VALUES(?,?,?,?)').run(
+          randomUUID(),
+          id,
+          start,
+          end,
+        );
+        return;
+      }
+      if (mode !== 'reset' && (mode !== 'rate' || !amount(price) || !price)) fail('Confira a diária.');
+      for (let d = start; d < end; d = addDays(d, 1)) {
+        if (mode === 'reset') delete stay.rates[d];
+        else stay.rates[d] = price;
+      }
+      db.prepare('UPDATE listings SET data=? WHERE id=?').run(JSON.stringify(stay), id);
+    });
+    res.json({ ok: true });
+  });
+  api.post('/bookings', json, (req, res) => {
+    const { stayId, start, end, guests, total } = req.body;
+    const id = randomUUID();
+    transaction(() => {
+      const stay = integer(stayId, 1, Number.MAX_SAFE_INTEGER) && getStay(stayId);
+      if (!stay || !integer(guests, 1, stay.guests)) fail('Confira o imóvel e o número de hóspedes.');
+      checkDates(start, end);
+      const price = quote(stay, start, end);
+      if (!available(stayId, start, end, ranges()))
+        fail('Estas datas acabaram de ficar indisponíveis. Escolha outro período.', 409);
+      if (price.total !== total) fail('O preço mudou. Revise o novo valor.', 409);
+      db.prepare(
+        'INSERT INTO bookings(id,stayId,user,start,end,guests,total) VALUES(?,?,?,?,?,?,?)',
+      ).run(id, stayId, req.account.id, start, end, guests, price.total);
+    });
+    res.status(201).json({ id });
+  });
+  api.post('/bookings/:id/cancel', json, (req, res) => {
+    if (
+      !db
+        .prepare('UPDATE bookings SET cancelled=1 WHERE id=? AND user=? AND cancelled=0 AND start>=?')
+        .run(req.params.id, req.account.id, todayISO()).changes
+    )
+      fail('Esta reserva não pode ser cancelada.', 409);
+    res.json({ ok: true });
+  });
+  api.use((req, res) => res.status(404).json({ error: 'Recurso não encontrado.' }));
+  api.use((err, req, res, next) => {
+    const code = err.status || 500;
+    res
+      .status(code)
+      .json({
+        error:
+          code === 413
+            ? 'Envie até 12 MB em fotos.'
+            : code === 500
+              ? 'Falha no servidor. Tente novamente.'
+              : err.type
+                ? 'Dados inválidos.'
+                : err.message,
+      });
+  });
+  return { api, close: () => db.close() };
+}

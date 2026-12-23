@@ -1,29 +1,41 @@
-# Nó Stay — protótipo de hospedagem
+# Nó Stay
 
-Frontend demonstrativo inspirado na **estrutura visual e nos fluxos públicos** de [alugaix.com.br](https://alugaix.com.br/), observado em 23/12/2026. A reprodução de marca, textos e fotografias do site de referência ficou fora do escopo autorizado. Os anúncios, preços, localizações aproximadas e disponibilidade deste repositório são fictícios.
+Aplicação de hospedagem em português, com React, Vite, Express e SQLite. A estrutura visual e os fluxos públicos de [alugaix.com.br](https://alugaix.com.br/) serviram de referência. O projeto tem identidade e textos próprios. Os oito anúncios iniciais, avaliações, datas e preços são exemplos.
 
-## Executar
+## Rodar localmente
 
-Requer Node.js 22+.
+Use Node.js 24 ou mais recente e npm. Na raiz do projeto, execute
 
 ```bash
-npm install
+npm ci
 npm run dev
-npm test
 ```
 
-Abra o endereço indicado pelo Vite. Para gerar uma versão estática, use `npm run build`.
+Abra [localhost:4173](http://localhost:4173). Para testar a versão compilada, encerre o servidor de desenvolvimento e execute
 
-## O que funciona
+```bash
+npm test
+npm run build
+npm start
+```
 
-- Busca por cidade, texto, capacidade e período; datas indisponíveis da demonstração são excluídas dos resultados.
-- Listagem e mapa interativo com marcadores aproximados.
-- Página do imóvel com galeria, calendário de disponibilidade demonstrativa, limite de hóspedes e cálculo de noites e preço.
-- Simulação de estadia salva no navegador, consultável e removível em **Minhas viagens**.
-- Páginas de assinatura, proprietários, viagens, área do hóspede e entrada.
-- Layout responsivo para desktop e celular.
+O servidor Node atende a interface e a API na mesma origem. A pasta `dist` sozinha não oferece login, dados ou reservas. Use `PORT` e `HOSTNAME_BIND` para ajustar a porta e o endereço de escuta. Também é possível iniciar com `npm start -- --port 4180`.
 
-Reservas, pagamentos, autenticação, disponibilidade real e portal do proprietário **não estão conectados**. As simulações ficam apenas no `localStorage` do navegador usado e não são compartilhadas entre dispositivos.
+## Usar o sistema
+
+- **Buscar estadias** aceita cidade, bairro e nome do imóvel, datas e hóspedes. Os filtros incluem diária base, quartos, camas, banheiros e comodidades. O preço exibido para datas selecionadas inclui a limpeza e as tarifas especiais.
+- **Entrar ou criar conta** usa e-mail e senha de 10 a 128 caracteres. A sessão dura até sete dias. Não há verificação de e-mail ou recuperação por e-mail nesta versão.
+- **Meus imóveis** publica anúncios associados à conta. Selecione de 1 a 10 fotos JPG, PNG ou WebP, até 12 MB no total. A primeira foto é a capa. Marque uma localização aproximada pública. Em cada anúncio, abra **Disponibilidade e diárias** para bloquear noites, liberar bloqueios, aplicar ofertas e restaurar preços.
+- **Revisar reserva** exibe o total antes da confirmação. O servidor confere preço, lotação e conflitos na transação de gravação. O calendário cobre 730 dias a partir de hoje, no horário de São Paulo. A noite da saída fica livre.
+- **Minhas viagens** permite cancelar até o dia de entrada, inclusive. A **Área do hóspede** mostra as estadias atuais e futuras. Favoritos e simulações permanecem no navegador. Simulações anteriores continuam disponíveis na mesma origem e no mesmo perfil, sem bloquear o calendário compartilhado.
+
+As reservas valem somente para esta instalação. Não há cobrança, sincronização com canais externos ou equipe de atendimento conectada. A página de assinatura permite selecionar períodos longos sem cobrança recorrente.
+
+## Dados e operação
+
+O banco é criado automaticamente em `%LOCALAPPDATA%\NoStay\stay.sqlite` no Windows ou `~/.local/share/NoStay/stay.sqlite` nos demais sistemas. Defina `NOSTAY_DATA` para escolher outro diretório persistente fora de `dist` e `public`. Contas, sessões, anúncios, imagens enviadas, bloqueios e reservas ficam no banco. Os exemplos são inseridos uma vez. Para fazer uma cópia, encerre o servidor e preserve o diretório de dados completo.
+
+O servidor inicia em loopback. Para hospedar externamente, use uma instância Node com armazenamento persistente, HTTPS, `SECURE_COOKIE=1` atrás de um proxy TLS que preserve o Host e backups do SQLite. O repositório não inclui dados dos usuários. Os testes usam um banco temporário independente.
 
 ## Fotografias
 

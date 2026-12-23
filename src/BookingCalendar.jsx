@@ -1,50 +1,156 @@
 import React, { useState } from 'react';
-import { addDays, available, formatDate, todayISO } from './booking';
-
-const currentMonth = () => new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-const monthIndex = date => date.getFullYear() * 12 + date.getMonth();
-
-export default function BookingCalendar({ start, end, onChange, onClose, stayId, requests = [], className = '' }) {
-  const [month, setMonth] = useState(() => start ? new Date(`${start.slice(0, 7)}-01T12:00:00`) : currentMonth());
-  const [message, setMessage] = useState('');
-  const today = todayISO();
-  const choose = iso => {
-    setMessage('');
-    if (!start || end || iso <= start) {
-      onChange(iso, '');
-      return;
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Modal, useSite } from './Store';
+import { todayISO, addDays, available, rate, quote } from './rules';
+import { formatDate } from './booking';
+import { money } from './data';
+const monthOf = (s) => new Date(s.slice(0, 7) + '-01T12:00:00');
+const shift = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1, 12);
+export default function BookingCalendar({ start, end, onChange, onClose, stay, checkout = false }) {
+  const { ranges } = useSite(),
+    today = todayISO(),
+    limit = addDays(today, 730);
+  const [month, setMonth] = useState(() => monthOf(start >= today && start < limit ? start : today));
+  const usable =
+    start >= today &&
+    start < limit &&
+    (!stay || available(stay.id, start, addDays(start, 1), ranges, today));
+  const [a, setA] = useState(usable ? start : ''),
+    [b, setB] = useState(!usable || checkout || end > limit ? '' : end);
+  const [picking, setPicking] = useState(!!a && !b);
+  const invalid = !!(a && (!b || (stay && !available(stay.id, a, b, ranges, today))));
+  const price = stay && quote(stay, a, b);
+  const choose = (s) => {
+    if (!picking || s <= a) {
+      setA(s);
+      setB('');
+      setPicking(true);
+    } else {
+      setB(s);
+      setPicking(false);
     }
-    if (stayId && !available(stayId, start, iso, requests, today)) {
-      setMessage('Escolha um período de até 30 noites sem datas ocupadas.');
-      return;
-    }
-    onChange(start, iso);
-    onClose?.();
   };
-  const months = [month, new Date(month.getFullYear(), month.getMonth() + 1, 1)];
-  return <div className={`popover date-pop ${className}`} role="dialog" aria-label="Quando?">
-    <div className="pop-title"><strong>Quando?</strong><div><button onClick={() => { onChange('', ''); setMessage(''); }}>Limpar</button><button onClick={onClose}>OK</button></div></div>
-    <p className="date-hint">{start ? end ? `${formatDate(start)} a ${formatDate(end)}` : 'Agora escolha a data de saída' : 'Escolha a data de entrada'}{stayId ? ' · disponibilidade demonstrativa' : ''}</p>
-    <div className="calendar-nav"><button disabled={monthIndex(month) <= monthIndex(currentMonth())} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Mês anterior">‹</button><button disabled={monthIndex(month) >= monthIndex(currentMonth()) + 11} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="Próximo mês">›</button></div>
-    <div className="months">{months.map((m, index) => <Month key={index} month={m} start={start} end={end} stayId={stayId} requests={requests} today={today} choose={choose}/>)}</div>
-    {message && <p role="alert" className="calendar-error">{message}</p>}
-  </div>;
-}
-
-function Month({ month, start, end, stayId, requests, today, choose }) {
-  const y = month.getFullYear(), m = month.getMonth();
-  const count = new Date(y, m + 1, 0).getDate();
-  const blanks = (new Date(y, m, 1).getDay() + 6) % 7;
-  const title = month.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-  return <div className="calendar"><div className="month-name">{title.charAt(0).toUpperCase() + title.slice(1)}</div><div className="calendar-grid">
-    {['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((day, i) => <span className="weekday" key={i}>{day}</span>)}
-    {Array.from({ length: blanks }, (_, i) => <span key={`blank-${i}`}/>)}
-    {Array.from({ length: count }, (_, i) => {
-      const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`;
-      const pickingEnd = start && !end && iso > start;
-      const blocked = stayId && (pickingEnd ? !available(stayId, start, iso, requests, today) : !available(stayId, iso, addDays(iso, 1), requests, today));
-      const disabled = iso < today || blocked;
-      return <button key={iso} disabled={disabled} title={disabled && iso >= today ? 'Data indisponível nesta simulação' : undefined} aria-label={new Date(`${iso}T12:00:00`).toLocaleDateString('pt-BR', { dateStyle: 'full' })} className={`${iso === start || iso === end ? 'selected' : ''} ${start && end && iso > start && iso < end ? 'between' : ''} ${blocked ? 'blocked' : ''}`} onClick={() => choose(iso)}>{i + 1}</button>;
-    })}
-  </div></div>;
+  function renderMonth(m) {
+    const title = m.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    const blanks = (m.getDay() + 6) % 7,
+      count = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+    return (
+      <section className="calendar" key={title}>
+        <div className="month-name">{title[0].toUpperCase() + title.slice(1)}</div>
+        <div className="calendar-grid">
+          {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((d) => (
+            <span className="weekday" key={d}>
+              {d}
+            </span>
+          ))}
+          {Array.from({ length: blanks }, (_, i) => (
+            <span key={i} />
+          ))}
+          {Array.from({ length: count }, (_, i) => {
+            const d = new Date(m.getFullYear(), m.getMonth(), i + 1, 12);
+            const iso = [
+              d.getFullYear(),
+              String(d.getMonth() + 1).padStart(2, '0'),
+              String(i + 1).padStart(2, '0'),
+            ].join('-');
+            const out = picking && iso > a;
+            const taken = stay && !available(stay.id, iso, addDays(iso, 1), ranges, today);
+            const blocked =
+              iso < today ||
+              iso > limit ||
+              (!out && iso === limit) ||
+              (out ? stay && !available(stay.id, a, iso, ranges, today) : taken);
+            const selected = iso === a || iso === b;
+            const nightly = stay && rate(stay, iso);
+            return (
+              <button
+                data-date={iso}
+                key={iso}
+                disabled={!!blocked}
+                aria-pressed={selected}
+                aria-label={d.toLocaleDateString('pt-BR', { dateStyle: 'full' })}
+                className={[
+                  selected ? 'selected' : '',
+                  a && b && iso > a && iso < b ? 'between' : '',
+                  blocked ? 'blocked' : '',
+                  nightly < stay?.price ? 'deal' : '',
+                ].join(' ')}
+                onClick={() => choose(iso)}
+              >
+                {i + 1}
+                {stay && (
+                  <small>
+                    {blocked
+                      ? '—'
+                      : taken || iso === limit
+                        ? 'Saída'
+                        : nightly.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}
+                  </small>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
+  return (
+    <Modal title={picking ? 'Escolha o check-out' : 'Datas da estadia'} close={onClose} kind="dates">
+      <div className="date-summary">
+        {a ? formatDate(a) : 'Check-in'} — {b ? formatDate(b) : 'Check-out'}
+        {price && (
+          <b>
+            {price.nights} noite{price.nights > 1 ? 's' : ''} · {money(price.total)}
+          </b>
+        )}
+      </div>
+      <div className="cal-body">
+        <button
+          className="prev"
+          aria-label="Mês anterior"
+          disabled={month <= monthOf(today)}
+          onClick={() => setMonth(shift(month, -1))}
+        >
+          <ChevronLeft />
+        </button>
+        <button
+          className="next"
+          aria-label="Próximo mês"
+          disabled={month >= monthOf(limit)}
+          onClick={() => setMonth(shift(month, 1))}
+        >
+          <ChevronRight />
+        </button>
+        <div className="months">{[month, shift(month, 1)].map(renderMonth)}</div>
+      </div>
+      {stay && (
+        <p className="legend">
+          Diárias em R$ · <span>Oferta</span> · <s>Indisponível</s>
+        </p>
+      )}
+      {invalid && b && <p role="alert">O período contém noites indisponíveis. Escolha novas datas.</p>}
+      <div className="sheet-actions">
+        <button
+          className="plain"
+          onClick={() => {
+            setA('');
+            setB('');
+            setPicking(false);
+          }}
+        >
+          Limpar datas
+        </button>
+        <button
+          disabled={invalid}
+          className="black-button"
+          onClick={() => {
+            onChange(a, b);
+            onClose();
+          }}
+        >
+          Aplicar datas
+        </button>
+      </div>
+    </Modal>
+  );
 }

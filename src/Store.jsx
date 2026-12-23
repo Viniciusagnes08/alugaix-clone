@@ -1,0 +1,110 @@
+import React, { useState, useContext, useEffect, useCallback, createContext, useRef } from 'react';
+import { Heart, X } from 'lucide-react';
+export const Site = createContext(null);
+export const useSite = () => useContext(Site);
+export async function request(route, body) {
+  const res = await fetch(
+    '/api/' + route,
+    body
+      ? {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Nostay': '1' },
+          body: JSON.stringify(body),
+        }
+      : {},
+  );
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) throw new Error(data?.error || 'Serviço indisponível. Tente novamente.');
+  return data;
+}
+export function Store({ children }) {
+  const [data, setData] = useState(null),
+    [error, setError] = useState('');
+  const [likes, setLikes] = useState(() => {
+    try {
+      const row = JSON.parse(localStorage.getItem('nostay-likes'));
+      return Array.isArray(row) ? row : [];
+    } catch {
+      return [];
+    }
+  });
+  const seq = useRef(0);
+  const refresh = useCallback(async () => {
+    const id = ++seq.current;
+    try {
+      const next = await request('state');
+      if (seq.current === id) {
+        setData(next);
+        setError('');
+      }
+    } catch {
+      if (seq.current === id) setError('Não foi possível consultar a disponibilidade.');
+    }
+  }, []);
+  useEffect(() => {
+    refresh();
+    window.addEventListener('focus', refresh);
+    const t = setInterval(refresh, 60000);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      clearInterval(t);
+    };
+  }, [refresh]);
+  function toggle(id) {
+    const next = likes.includes(id) ? likes.filter((x) => x !== id) : likes.concat(id);
+    setLikes(next);
+    localStorage.setItem('nostay-likes', JSON.stringify(next));
+  }
+  return (
+    <Site.Provider value={{ ...data, refresh, likes, toggle }}>
+      {error && (
+        <div role="alert" className="status-bar">
+          {error} <button onClick={refresh}>Tentar novamente</button>
+        </div>
+      )}
+      {data ? children : !error && <p className="status-bar">Consultando estadias…</p>}
+    </Site.Provider>
+  );
+}
+export function Like({ id }) {
+  const { likes, toggle } = useSite();
+  return (
+    <button
+      className="like"
+      aria-pressed={likes.includes(id)}
+      aria-label={likes.includes(id) ? 'Remover dos favoritos' : 'Salvar nos favoritos'}
+      onClick={() => toggle(id)}
+    >
+      <Heart size={20} fill={likes.includes(id) ? '#da3455' : 'white'} />
+    </button>
+  );
+}
+export function Modal({ title, close, children, kind = '' }) {
+  const ref = useRef();
+  useEffect(() => {
+    const el = ref.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className={'sheet ' + kind}
+      aria-label={title}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+    >
+      <div>
+        <header>
+          <strong>{title}</strong>
+          <button aria-label="Fechar" onClick={close}>
+            <X size={21} />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
