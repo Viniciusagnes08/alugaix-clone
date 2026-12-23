@@ -1,3 +1,4 @@
+import { GuestCenter, TripExtras, useMessages } from './GuestCenter';
 import { GuestBill, useFinance } from './Payments';
 import React, { useState } from 'react';
 import { useSite, request, Modal } from './Store';
@@ -10,6 +11,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
     [selected, setSelected] = useState(null),
     [error, setError] = useState('');
   const { data: finance, error: financeError, load } = useFinance(false, mine);
+  const messages = useMessages(false, user ? mine : null);
   const created = new URLSearchParams(path.split('?')[1]).get('nova');
   const rows = upcoming
     ? mine
@@ -34,6 +36,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
   return (
     <main className="container simple-page trips-page">
       <h1>{upcoming ? 'Área do hóspede' : 'Minhas viagens'}</h1>
+      {user && !upcoming && <GuestCenter messages={messages} list={list} mine={mine} />}
       {upcoming && (
         <p>
           Estadias atuais e próximas · <a href="/viagens">Ver histórico e simulações</a>
@@ -54,7 +57,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
           if (!stay) return null;
           const nights = nightsBetween(r.start, r.end);
           return (
-            <article key={r.id} className="trip-card">
+            <article id={'trip-' + r.id} key={r.id} className="trip-card">
               <img src={stay.image} alt="" />
               <div>
                 <span className="eyebrow">
@@ -87,6 +90,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
                     load={load}
                   />
                 )}
+                {!r.local && <TripExtras booking={r.id} messages={messages} />}
                 <div className="trip-actions">
                   <button
                     onClick={() =>

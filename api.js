@@ -1,3 +1,6 @@
+import { automation, migrateAutomation } from './automation.js';
+import { externalRanges } from './availability.js';
+import { migrateCalendar } from './calendar-sync.js';
 import { finance, migrateFinance } from './finance.js';
 import { provider } from './asaas.js';
 import { installAdmin, migrate, record, tokenHash } from './admin.js';
@@ -75,7 +78,7 @@ async function photo(buffer) {
     fail('Não foi possível processar a foto selecionada.');
   }
 }
-export function createApi(file, gateway = provider()) {
+export function createApi(file, gateway = provider(), options = {}) {
   const db = new DatabaseSync(file);
   db.exec(
     'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;' +
@@ -98,11 +101,21 @@ export function createApi(file, gateway = provider()) {
     }
   }
   const getStay = (id) => asStay(db.prepare('SELECT * FROM listings WHERE id=?').get(id));
-  const ranges = () =>
-    db.prepare('SELECT stayId,start,end FROM bookings WHERE cancelled=0 AND end>?').all(todayISO());
+  const ranges = () => {
+    const local = db
+      .prepare('SELECT stayId,start,end FROM bookings WHERE cancelled=0 AND end>?')
+      .all(todayISO());
+    return local.concat(
+      externalRanges(db, local)
+        .filter((r) => r.end > todayISO())
+        .map(({ stayId, start, end, external }) => ({ stayId, start, end, external })),
+    );
+  };
   transaction(() => {
     migrate(db);
     migrateFinance(db);
+    migrateAutomation(db);
+    migrateCalendar(db);
     for (const s of stays) {
       if (getStay(s.id)) continue;
       const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
@@ -127,6 +140,7 @@ export function createApi(file, gateway = provider()) {
     }
   });
   const api = express.Router();
+  api.get('/calendar/:token.ics', (req, res) => automations.serve(req, res));
   const billing = finance({ db, transaction, fail, gateway });
   api.post('/webhooks/asaas', express.json({ limit: '1mb' }), billing.webhook);
   api.use((req, res, next) => {
@@ -257,6 +271,7 @@ export function createApi(file, gateway = provider()) {
     billing.act,
   );
   installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount });
+  const automations = automation({ api, db, transaction, fail, ...options });
   api.post(
     '/listings',
     rateLimit({ limit: 15, windowMs: 600000 }),
@@ -382,5 +397,5 @@ export function createApi(file, gateway = provider()) {
               : err.message,
     });
   });
-  return { api, close: () => db.close() };
+  return { api, run: automations.run, close: () => db.close() };
 }

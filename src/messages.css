@@ -1,0 +1,267 @@
+.guest-center,
+.trip-extras,
+.guest-sheet .inbox-head,
+.score-buttons,
+.auto-panel .queue-top,
+.auto-panel .stay-choice,
+.auto-panel .feedback-row,
+.auto-panel .channel-tags,
+.auto-panel .channel-tags span,
+.auto-panel .ical-add {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.guest-center {
+  margin: 0 0 25px;
+}
+.guest-center > button,
+.trip-extras > button,
+.guest-sheet .inbox-head button,
+.guest-sheet .note button,
+.score-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 11px 14px;
+  color: #143e34;
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #d9e4df;
+}
+.guest-center > button:hover,
+.trip-extras > button:hover,
+.score-buttons button:hover {
+  background: #f0f7f4;
+}
+.guest-center > button strong {
+  background: #135947;
+  color: white;
+  border-radius: 18px;
+  padding: 2px 7px;
+  font-size: 11px;
+}
+.trip-extras > button {
+  background: #edf6f2;
+  border: 0;
+}
+.trip-extras span {
+  font-size: 14px;
+  color: #16604b;
+  font-weight: 600;
+}
+.trip-card {
+  scroll-margin-top: 145px;
+}
+.guest-sheet form,
+.guest-sheet .field {
+  display: grid;
+  gap: 13px;
+}
+.guest-sheet form label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+}
+.guest-sheet form input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  accent-color: #11664f;
+}
+.guest-sheet form .field {
+  display: grid;
+  gap: 6px;
+  font-weight: 500;
+}
+.guest-sheet textarea,
+.guest-sheet input[type='tel'] {
+  width: 100%;
+  padding: 12px;
+  font: inherit;
+  border: 1px solid #d3dbd8;
+  border-radius: 10px;
+}
+.guest-sheet .note {
+  padding: 15px 0;
+  border-top: 1px solid #e3eae6;
+  overflow-wrap: anywhere;
+}
+.guest-sheet .note small,
+.guest-sheet small {
+  display: block;
+  color: #687873;
+  font-size: 13px;
+  margin-top: 5px;
+  line-height: 1.45;
+}
+.guest-sheet .inbox-head {
+  justify-content: space-between;
+  color: #51635d;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.guest-sheet .note button,
+.guest-sheet .inbox-head button {
+  border: none;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.guest-sheet .fresh b:before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: #138568;
+}
+.guest-sheet .guide-copy,
+.guest-sheet .note p,
+.ops .sample {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.guest-sheet .score-buttons {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.guest-sheet .score-buttons button {
+  flex: 1;
+  flex-direction: column;
+  padding: 10px 3px;
+}
+.guest-sheet .score-buttons button[aria-pressed='true'] {
+  border-color: #136150;
+  background: #eff7f3;
+}
+.auto-panel .flow-row {
+  display: grid;
+  grid-template-columns: minmax(165px, 1fr) minmax(160px, 1.4fr) auto auto;
+  gap: 14px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 18px 0;
+}
+.auto-panel .flow-row small,
+.auto-panel .feedback-row small {
+  display: block;
+  margin-top: 4px;
+}
+.auto-panel .channel-tags span {
+  font-size: 12px;
+  gap: 5px;
+  color: #46665e;
+}
+.auto-panel .feedback-row,
+.auto-panel .queue-top {
+  justify-content: space-between;
+}
+.auto-panel .queue-top,
+.auto-panel .stay-choice {
+  margin: 0 0 16px;
+}
+.auto-panel .stay-choice select {
+  max-width: 90%;
+}
+.auto-panel .feedback-row {
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.auto-panel .feedback-row > div:first-child {
+  min-width: 0;
+  flex: 1 1 230px;
+}
+.auto-panel .feedback-row p {
+  margin-top: 9px;
+  white-space: pre-wrap;
+}
+.auto-panel .guide-form {
+  display: grid;
+  gap: 17px;
+  justify-items: start;
+}
+.auto-panel .guide-form textarea {
+  width: 100%;
+  resize: vertical;
+}
+.auto-panel .ical-add {
+  align-items: end;
+  margin: 18px 0;
+}
+.auto-panel .ical-add label {
+  display: grid;
+  font-size: 12px;
+  gap: 6px;
+  flex: 1 1 210px;
+  min-width: 0;
+}
+.auto-panel .ical-add input {
+  width: 100%;
+  font-size: 14px;
+}
+.auto-panel .controls input[type='file'],
+.auto-panel .controls input[type='search'] {
+  max-width: 100%;
+  margin: 0;
+}
+.auto-panel .controls,
+.auto-panel .controls form {
+  min-width: 0;
+  max-width: 100%;
+}
+.auto-panel [aria-pressed='true'] {
+  background: #dcf2e7;
+  color: var(--green);
+}
+.auto-panel .controls input[readonly] {
+  width: min(620px, 100%);
+}
+.ops .share-actions {
+  padding: 12px 0;
+}
+.ops .sample {
+  padding: 15px 18px;
+  background: #f0f6f4;
+  color: #203c34;
+  border-radius: 12px;
+  margin: 18px 0;
+}
+@media (max-width: 740px) {
+  .auto-panel .flow-row {
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+  }
+  .auto-panel .channel-tags {
+    grid-row: 2;
+    grid-column: 1;
+  }
+  .auto-panel .flow-row .badge {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .auto-panel .box header .controls {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 1fr 1fr;
+  }
+  .auto-panel header .controls input,
+  .auto-panel header .controls button:only-child {
+    grid-column: 1/-1;
+  }
+  .auto-panel .controls input[type='search'] {
+    width: 100%;
+  }
+  .guest-center > button {
+    font-size: 13px;
+    padding: 10px;
+  }
+}

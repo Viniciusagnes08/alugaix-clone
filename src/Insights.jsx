@@ -347,7 +347,8 @@ export function Calendar() {
           </div>
         </header>
         <p className="muted">
-          Selecione uma noite para ver a reserva, mudar a tarifa ou bloquear o calendário.
+          R indica reserva, B indica bloqueio local e E indica calendário externo. Selecione uma noite
+          para ver detalhes ou ajustar a tarifa.
         </p>
         <div className="scroll">
           <table className="timeline">
@@ -370,7 +371,15 @@ export function Calendar() {
                   {days.map(({ date }) => {
                     const r = entries.find((r) => !r.cancelled && r.start <= date && r.end > date);
                     const label =
-                      br(date) + ' · ' + (r ? (r.user ? 'Reservada' : 'Bloqueada') : 'Livre');
+                      br(date) +
+                      ' · ' +
+                      (r
+                        ? r.user
+                          ? 'Reservada'
+                          : r.external
+                            ? 'Calendário externo'
+                            : 'Bloqueada'
+                        : 'Livre');
                     return (
                       <td key={date}>
                         <button
@@ -385,7 +394,7 @@ export function Calendar() {
                             )
                           }
                         >
-                          {r ? (r.user ? 'R' : 'B') : '·'}
+                          {r ? (r.user ? 'R' : r.external ? 'E' : 'B') : '·'}
                         </button>
                       </td>
                     );

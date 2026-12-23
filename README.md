@@ -29,7 +29,7 @@ O servidor Node atende a interface e a API na mesma origem. A pasta `dist` sozin
 - **Revisar reserva** exibe o total antes da confirmação. O servidor confere preço, lotação e conflitos na transação de gravação. O calendário cobre 730 dias a partir de hoje, no horário de São Paulo. A noite da saída fica livre.
 - **Minhas viagens** permite cancelar até o dia de entrada, inclusive. A **Área do hóspede** mostra as estadias atuais e futuras. Favoritos e simulações permanecem no navegador. Simulações anteriores continuam disponíveis na mesma origem e no mesmo perfil, sem bloquear o calendário compartilhado.
 
-As reservas valem somente para esta instalação. A confirmação não faz débitos automáticos. Pagamentos e repasses seguem os modos descritos em Financeiro. A sincronização de calendários externos e o atendimento não estão conectados. A página de assinatura permite selecionar períodos longos sem cobrança recorrente.
+As reservas valem somente para esta instalação. A confirmação não faz débitos automáticos. Pagamentos e repasses seguem os modos descritos em Financeiro. A sincronização de calendários depende das fontes cadastradas em Automações. O canal de atendimento ao público ainda não está conectado. A página de assinatura permite selecionar períodos longos sem cobrança recorrente.
 
 ## Painel administrativo
 
@@ -87,6 +87,50 @@ NOSTAY_ENABLE_TRANSFERS=no
 3. O checkout envia nome, e-mail e CPF ou CNPJ ao Asaas para criação do pagador. O documento não é gravado no banco local. [Pix](https://docs.asaas.com/docs/cobrancas-via-pix) usa QR Code e Pix Copia e Cola. Para [cartão](https://docs.asaas.com/reference/criar-cobranca-com-cartao-de-credito), o usuário finaliza na página hospedada do Asaas. Nunca informe cartão no cadastro da hospedagem.
 4. Antes de produção, valide o ciclo completo no Sandbox, incluindo notificações, estornos e conciliação. Configure uma instalação separada em HTTPS e credenciais de produção com as permissões necessárias para usar `live`. Evite alternar ambientes com operações em aberto. As [transferências Pix](https://docs.asaas.com/reference/transferir-para-conta-de-outra-instituicao-ou-chave-pix) dependem de habilitação explícita com `NOSTAY_ENABLE_TRANSFERS=yes`. Confira a titularidade da chave fora do sistema antes de enviar. Não há repasse automático.
 5. Em falhas de rede, consulte a referência externa antes de repetir qualquer ação. Um retorno inconclusivo mantém o movimento bloqueado para revisão. Quando faltar o ID de transferência, recupere-o no painel do Asaas e use **Consultar**. A operação só é aceita se o provedor confirmar a referência e o valor do lançamento.
+
+## Automações e integrações
+
+No [painel de Automações](http://localhost:4173/admin?aba=automacoes), use **Regras** para escolher canais, editar os modelos e ajustar a antecedência dos lembretes de 0 a 30 dias. Confira o texto em **Mensagens → Detalhes**. Regras pausadas ignoram os avisos que vencem durante a pausa. O painel exibe até 1.500 registros e permite filtrar e exportar em CSV.
+
+- **Reserva e financeiro** geram avisos de confirmação, alteração, cancelamento, pagamento liquidado e estorno. Ao mudar a reserva, os lembretes antigos perdem a validade. A atualização do sistema preserva os dados e não repete confirmações ou pagamentos históricos.
+- **Lembretes** usam o horário de Brasília. O padrão para saldo pendente é três dias antes da entrada às 9h. A situação da reserva e o saldo são conferidos novamente antes do envio. O aviso de chegada sai na véspera às 10h e o de saída na véspera às 17h. Se escolher o dia da saída, o lembrete sai às 8h.
+- **Check-in** permite salvar orientações por imóvel. O guia fica disponível para o titular em [Minhas viagens](http://localhost:4173/viagens) das 10h da véspera até o check-out registrado ou as 10h da data de saída. Mantenha senhas permanentes fora dos textos. O conteúdo do guia não é enviado aos provedores.
+- **Pesquisas** recebe nota de 1 a 5 e comentário privado, com uma resposta por estadia. O convite sai na baixa da saída ou ao meio-dia da data final se a pessoa ainda não respondeu. Filtre as pendências, marque as análises concluídas e exporte o CSV.
+- **Mensagens e Preferências** ficam em Minhas viagens. O hóspede recebe avisos internos e pode autorizar ou revogar e-mail e WhatsApp separadamente. Informe o telefone com código do país. Ative os canais antes de reservar para receber a confirmação externa.
+
+### Configurar envios
+
+A fila fica no SQLite. O servidor verifica pendências ao iniciar e a cada minuto enquanto estiver ligado. **Verificar fila** antecipa o processamento dos eventos vencidos. Por padrão, os envios externos ficam em simulação. Imóveis de exemplo nunca disparam mensagens externas. Itens criados em simulação continuam em simulação mesmo depois da ativação.
+
+No servidor, preencha apenas as variáveis dos canais desejados em um arquivo privado `.env` e reinicie. Verifique **Integrações**. O status configurado indica presença dos parâmetros, sem validar credenciais com o provedor.
+
+```dotenv
+NOSTAY_SEND=offline
+NOSTAY_PUBLIC_URL=
+RESEND_API_KEY=
+NOSTAY_FROM=
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_WHATSAPP_FROM=
+TWILIO_CONTENT_SID=
+NOSTAY_CRM_WEBHOOK=
+NOSTAY_CRM_SECRET=
+```
+
+1. Informe a origem HTTPS pública do site em `NOSTAY_PUBLIC_URL` para os links de e-mail e WhatsApp. Use uma instância de teste com destinatários sob seu controle antes de ativar envios em produção. A aplicação não verifica a titularidade de telefone ou e-mail.
+2. Para [Resend](https://resend.com/docs/api-reference/emails/send-email), configure a chave e um remetente autorizado em `NOSTAY_FROM`.
+3. Para [WhatsApp via Twilio](https://www.twilio.com/docs/whatsapp/tutorial/send-whatsapp-notification-messages-templates), configure conta, token, número de envio com prefixo internacional sem `whatsapp:` e o Content SID do modelo aprovado. Os campos 1, 2 e 3 recebem respectivamente o título, o texto em uma linha e a URL completa de Minhas viagens. Confira se o modelo aprovado abrange os avisos selecionados.
+4. Para o CRM, indique um webhook HTTPS e um segredo aleatório exclusivo de pelo menos 32 caracteres. O destino recebe POST JSON com `eventId`, `event`, `booking`, `listing`, `guest`, `name`, `email`, `arrival`, `departure`, `totalCents`, `balanceCents`, `cancelled` e, quando aplicável, `transaction`. Os eventos são `confirmed`, `changed`, `cancelled`, `payment`, `refund`, `reminder`, `checkin`, `checkout` e `survey`. Antes de processar, valide `X-Nostay-Signature` com HMAC-SHA256 sobre o corpo bruto, em hexadecimal. Descarte duplicatas por `eventId`, também enviado como `Idempotency-Key`. O CRM é uma integração operacional de saída configurada por regra, independente das preferências de mensagens. Revise esse compartilhamento antes da ativação.
+5. Para habilitar os canais configurados, defina `NOSTAY_SEND=live` e reinicie. Esse controle é independente de `NOSTAY_PAYMENTS`. O aceite do serviço não comprova entrega. Falhas temporárias elegíveis têm até três novas tentativas após 1, 5 e 30 minutos. Em **Conferir envio**, verifique o histórico do serviço antes de solicitar outra tentativa, especialmente para WhatsApp.
+
+### Calendários iCal
+
+Em **Automações → Calendários**, selecione um imóvel. Importe um arquivo iCal 2.0 ou conecte uma URL HTTPS privada. Arquivos precisam ser substituídos manualmente. Links são consultados ao importar e depois a cada 15 minutos com o servidor ligado, independentemente da configuração de mensagens. O outro serviço controla a frequência com que lê o calendário do Nó Stay.
+
+- Os domínios aceitos por padrão são `www.airbnb.com,www.airbnb.com.br,ical.booking.com,admin.booking.com`. Para substituir a lista, defina `NOSTAY_ICAL_HOSTS` com nomes exatos separados por vírgula. Somente endereços públicos, sem redirecionamentos. Proteja o banco, os backups e os registros do proxy, pois os links privados dão acesso à disponibilidade.
+- Até 1 MB e 2.500 eventos por fonte, com horizonte de 730 dias. Prefira eventos de dia inteiro. Para eventos com horário, vale a data escrita na origem. Uma saída em dia posterior libera a noite desse dia. Eventos no mesmo dia bloqueiam uma noite. Cancele ou remova eventos na origem para liberar datas. Eventos transparentes são ignorados. Exporte recorrências como eventos individuais.
+- Bloqueios coincidentes contam uma só vez. Conflitos com reservas locais são sinalizados para análise. Em erro de importação, o último calendário válido fica ativo. Desconectar remove só os bloqueios daquela fonte.
+- **Gerar link iCal** exibe uma única vez o endereço de exportação das reservas e bloqueios locais, sem nomes, valores ou eventos importados. Para que um serviço externo acesse o link, abra o painel pela origem HTTPS pública antes de gerar. Guarde o endereço em local privado. Gerar outro ou revogar desativa o anterior. A sincronização é periódica e pode haver conflitos entre atualizações.
 
 ## Dados e operação
 

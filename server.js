@@ -10,7 +10,7 @@ const base = resolve(
 mkdirSync(base, { recursive: true, mode: 0o700 });
 const app = express();
 app.disable('x-powered-by');
-const { api } = createApi(resolve(base, 'stay.sqlite'));
+const { api, run } = createApi(resolve(base, 'stay.sqlite'));
 app.use('/api', api);
 const dev = process.argv.includes('--dev');
 const args = process.argv;
@@ -31,4 +31,9 @@ if (dev) {
   app.use(express.static(dist));
   app.get('/{*path}', (req, res) => res.sendFile(resolve(dist, 'index.html')));
 }
-app.listen(port, host, () => console.log('Nó Stay em http://' + host + ':' + port));
+app.listen(port, host, () => {
+  console.log('Nó Stay em http://' + host + ':' + port);
+  const tick = () => run().catch(() => console.error('Falha no ciclo de automações. Confira o painel.'));
+  tick();
+  setInterval(tick, 60000).unref();
+});

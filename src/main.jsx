@@ -271,7 +271,7 @@ function Contact({ navigate }) {
 
 const Admin = React.lazy(() => import('./Admin'));
 function App() {
-  const { list, likes } = useSite();
+  const { list, likes, user } = useSite();
   const [path, navigate] = usePath();
   const pathname = path.split('?')[0];
   useEffect(() => {
@@ -307,9 +307,9 @@ function App() {
       </Simple>
     );
   else if (pathname === '/contato') page = <Contact navigate={navigate} />;
-  else if (pathname === '/viagens') page = <Trips path={path} navigate={navigate} />;
+  else if (pathname === '/viagens') page = <Trips key={user?.id} path={path} navigate={navigate} />;
   else if (pathname === '/estadia')
-    page = <Trips key="estadia" path={path} navigate={navigate} upcoming />;
+    page = <Trips key={'estadia-' + user?.id} path={path} navigate={navigate} upcoming />;
   else if (pathname === '/privacidade')
     page = (
       <Simple title="Privacidade" navigate={navigate}>
@@ -317,6 +317,13 @@ function App() {
           O servidor armazena dados de cadastro, senha protegida, histórico de atividades e reservas. A
           administração pode consultar e atualizar esses dados. Fotos e informações dos anúncios são
           públicas. As simulações e os favoritos ficam neste navegador. O mapa usa OpenStreetMap.
+        </p>
+        <p className="intro">
+          Guardamos também suas preferências de contato, avisos e avaliações privadas. Em Minhas viagens,
+          você pode autorizar ou desativar avisos por e-mail e WhatsApp. Quando configurados, os serviços
+          de envio recebem o endereço ou número e a mensagem. O sistema de atendimento integrado pode
+          receber nome, e-mail, dados da reserva e saldo. Calendários compartilhados mostram apenas
+          períodos indisponíveis.
         </p>
       </Simple>
     );

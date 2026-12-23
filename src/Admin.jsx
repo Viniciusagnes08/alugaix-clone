@@ -1,3 +1,5 @@
+import { Automation } from './Automation';
+import { Workflow } from 'lucide-react';
 import { CashDesk } from './CashDesk';
 import { Banknote } from 'lucide-react';
 import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
@@ -40,6 +42,7 @@ const pages = [
   ['faturamento', 'Faturamento', Wallet, Finance],
   ['financeiro', 'Financeiro', Banknote, CashDesk],
   ['relatorios', 'Relatórios', ChartNoAxesCombined, Reports],
+  ['automacoes', 'Automações', Workflow, Automation],
   ['atividade', 'Atividade', History, Activity],
 ];
 const Context = createContext(null);

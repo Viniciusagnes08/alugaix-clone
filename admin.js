@@ -1,3 +1,4 @@
+import { externalRanges } from './availability.js';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { rateLimit } from 'express-rate-limit';
 import { available, quote, todayISO } from './src/rules.js';
@@ -89,6 +90,7 @@ export function installAdmin({
       .all()
       .map((r) => ({ ...asStay(r), owner: r.owner, paused: r.paused }));
     const bookings = db.prepare('SELECT * FROM bookings ORDER BY start DESC,rowid DESC').all();
+    bookings.push(...externalRanges(db, bookings));
     const log = db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 300').all();
     res.json({ people, listings, bookings, log });
   });
@@ -255,7 +257,15 @@ export function installAdmin({
     const periods = db
       .prepare('SELECT stayId,start,end FROM bookings WHERE stayId=? AND cancelled=0 AND id<>?')
       .all(stayId, r?.id || '');
-    if (!available(stayId, start, end, periods)) fail('Há noites indisponíveis neste período.', 409);
+    if (
+      db
+        .prepare(
+          'SELECT 1 FROM external_nights e JOIN calendar_sources s ON e.source=s.id WHERE s.stay=? AND e.start<? AND e.end>?',
+        )
+        .get(stayId, end, start) ||
+      !available(stayId, start, end, periods)
+    )
+      fail('Há noites indisponíveis neste período.', 409);
     if (quote(stay, start, end).total !== total) fail('O preço mudou. Atualize o painel.', 409);
     const id = r?.id || randomUUID();
     if (r)

@@ -319,7 +319,9 @@ const dateLabel = (s) => s.split('-').reverse().join('/');
 export function Schedule({ stay, adminData, onRefresh, selectedDay }) {
   const site = useSite();
   const ranges = site.ranges,
-    blocks = adminData ? adminData.bookings.filter((r) => !r.user && !r.cancelled) : site.blocks;
+    blocks = adminData
+      ? adminData.bookings.filter((r) => !r.user && !r.cancelled && !r.external)
+      : site.blocks;
   const refresh = onRefresh || site.refresh;
   const [mode, setMode] = useState('block'),
     [busy, setBusy] = useState(false),
@@ -442,6 +444,8 @@ export function Schedule({ stay, adminData, onRefresh, selectedDay }) {
                       >
                         Desbloquear noites
                       </button>
+                    ) : r.external ? (
+                      ' · Calendário externo'
                     ) : (
                       ' · Reservado'
                     )}
