@@ -9,19 +9,21 @@ Requer Node.js 22+.
 ```bash
 npm install
 npm run dev
+npm test
 ```
 
 Abra o endereço indicado pelo Vite. Para gerar uma versão estática, use `npm run build`.
 
 ## O que funciona
 
-- Busca por cidade, texto e capacidade, com seleção de datas e número de hóspedes.
+- Busca por cidade, texto, capacidade e período; datas indisponíveis da demonstração são excluídas dos resultados.
 - Listagem e mapa interativo com marcadores aproximados.
-- Página do imóvel com galeria, informações, datas, hóspedes e cálculo demonstrativo de preço.
+- Página do imóvel com galeria, calendário de disponibilidade demonstrativa, limite de hóspedes e cálculo de noites e preço.
+- Simulação de estadia salva no navegador, consultável e removível em **Minhas viagens**.
 - Páginas de assinatura, proprietários, viagens, área do hóspede e entrada.
 - Layout responsivo para desktop e celular.
 
-Reservas, pagamentos, autenticação, disponibilidade real e portal do proprietário **não estão conectados**. O formulário de reserva confirma apenas um pedido demonstrativo.
+Reservas, pagamentos, autenticação, disponibilidade real e portal do proprietário **não estão conectados**. As simulações ficam apenas no `localStorage` do navegador usado e não são compartilhadas entre dispositivos.
 
 ## Fotografias
 
