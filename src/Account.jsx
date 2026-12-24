@@ -9,6 +9,18 @@ export const loginFor = (path) => '/entrar?voltar=' + encodeURIComponent(path);
 export function Login({ navigate, path }) {
   const { user, refresh } = useSite();
   const [invited, setInvited] = useState(() => new URLSearchParams(path.split('?')[1]).has('convite'));
+  const [recovery, setRecovery] = useState(() => {
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    return hash.has('redefinir') ? 'reset' : hash.has('confirmar') ? 'verify' : '';
+  });
+  const [token] = useState(() => {
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    return hash.get('redefinir') || hash.get('confirmar') || '';
+  });
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (token) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  }, [token]);
   const [join, setJoin] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -31,6 +43,29 @@ export function Login({ navigate, path }) {
       setBusy(false);
     }
   }
+  async function recover(e) {
+    e.preventDefault();
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const data = Object.fromEntries(new FormData(e.currentTarget));
+      await request(recovery === 'forgot' ? 'password/forgot' : recovery === 'reset' ? 'password/reset' : 'email/confirm', { ...data, token });
+      setNotice(recovery === 'forgot' ? 'Se houver uma conta elegível, enviaremos as instruções.' : recovery === 'reset' ? 'Senha alterada. Entre novamente.' : 'E-mail confirmado.');
+      await refresh();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  if (recovery) return (
+    <main className="auth-page"><div className="login-card">
+      <h1>{recovery === 'forgot' ? 'Recuperar senha' : recovery === 'reset' ? 'Nova senha' : 'Confirmar e-mail'}</h1>
+      {notice ? <p role="status">{notice}</p> : <form onSubmit={recover}>
+        {recovery === 'forgot' && <label>E-mail<input type="email" name="email" required maxLength="254" autoComplete="email" /></label>}
+        {recovery === 'reset' && <label>Nova senha<input type="password" name="password" required minLength="10" maxLength="128" autoComplete="new-password" /></label>}
+        {error && <p role="alert">{error}</p>}
+        <button className="black-button" disabled={busy}>{busy ? 'Aguarde…' : 'Confirmar'}</button>
+      </form>}
+      <button className="plain" onClick={() => {setRecovery('');setError('');setNotice('');}}>Voltar para entrar</button>
+    </div></main>
+  );
   if (user)
     return (
       <main className="container simple-page">
@@ -93,6 +128,7 @@ export function Login({ navigate, path }) {
         >
           {invited || join ? 'Já tenho uma conta' : 'Criar uma conta'}
         </button>
+        {!invited && !join && <button className="plain" onClick={() => {setRecovery('forgot');setError('');setNotice('');}}>Esqueci minha senha</button>}
         {!invited && (
           <button
             className="plain"
