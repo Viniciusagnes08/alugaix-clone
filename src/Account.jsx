@@ -114,6 +114,16 @@ export function Login({ navigate, path }) {
               placeholder="Pelo menos 10 caracteres"
             />
           </label>
+          {!invited && !join && (
+            <details>
+              <summary>Uso autenticação em duas etapas</summary>
+              <label>
+                Código do autenticador ou de recuperação
+                <input name="mfaCode" autoComplete="one-time-code" maxLength="32" spellCheck={false} autoCapitalize="none" />
+              </label>
+              <p>Informe os seis dígitos do aplicativo autenticador ou um código de recuperação.</p>
+            </details>
+          )}
           {error && <span role="alert">{error}</span>}
           <button className="black-button" disabled={busy}>
             {busy ? 'Aguarde…' : invited ? 'Definir senha e entrar' : join ? 'Criar conta' : 'Entrar'}
