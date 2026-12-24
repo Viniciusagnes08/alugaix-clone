@@ -307,6 +307,16 @@ export function createApi(file, gateway = provider(), options = {}) {
     db.prepare('DELETE FROM sessions WHERE user=?').run(req.account.id);
     res.clearCookie('nostay', { path: '/' }).json({ ok: true });
   });
+  api.get('/account/security', (req, res) => {
+    const verified = db.prepare('SELECT verified_at FROM verified_emails WHERE user=? AND email=?').get(req.account.id, req.account.email);
+    const sessions = db.prepare('SELECT token,expires FROM sessions WHERE user=? AND expires>? ORDER BY expires DESC').all(req.account.id, Date.now());
+    res.json({ email: req.account.email, verified: !!verified, verifiedAt: verified?.verified_at ?? null,
+      mailAvailable: !!accountMailConfig(), sessions: sessions.map(s => ({ current: s.token === req.token, expires: s.expires })) });
+  });
+  api.post('/sessions/revoke-others', authLimit, json, (req, res) => {
+    const result = db.prepare('DELETE FROM sessions WHERE user=? AND token<>?').run(req.account.id, req.token);
+    res.json({ ok: true, revoked: Number(result.changes) });
+  });
   api.post('/email/request', authLimit, json, async (req, res) => {
     const config = accountMailConfig();
     if (!config) return res.status(503).json({ error: 'Confirmação de e-mail temporariamente indisponível.' });
