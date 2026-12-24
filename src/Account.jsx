@@ -70,6 +70,7 @@ export function Login({ navigate, path }) {
     return (
       <main className="container simple-page">
         <h1>Olá, {user.name}</h1>
+        <AccountSecurity refresh={refresh} />
         <button className="black-button" onClick={() => navigate(next)}>
           Continuar
         </button>
@@ -144,6 +145,42 @@ export function Login({ navigate, path }) {
       </div>
     </main>
   );
+}
+function AccountSecurity({ refresh }) {
+  const [data, setData] = useState(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    request('account/security').then(value => { if (active) setData(value); })
+      .catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, []);
+  async function act(route) {
+    setBusy(true); setError(''); setMessage('');
+    try {
+      await request(route, {});
+      if (route === 'sessions/revoke-all') { await refresh(); return; }
+      setData(await request('account/security'));
+      setMessage(route === 'email/request' ? 'Link de confirmação solicitado. Confira seu e-mail.' : 'Outras sessões encerradas.');
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <section aria-label="Segurança da conta">
+    <h2>Segurança da conta</h2>
+    {error && <p role="alert">{error}</p>}
+    {message && <p role="status">{message}</p>}
+    {data && <>
+      <p>{data.email} — {data.verified ? 'E-mail confirmado' : 'E-mail não confirmado'}</p>
+      {!data.verified && <button className="plain" disabled={busy || !data.mailAvailable} onClick={() => act('email/request')}>Enviar confirmação de e-mail</button>}
+      {!data.verified && !data.mailAvailable && <p>Envio de confirmação temporariamente indisponível.</p>}
+      <h3>Sessões ativas ({data.sessions.length})</h3>
+      <ul>{data.sessions.map((session, index) => <li key={index}>{session.current ? 'Sessão atual' : 'Outra sessão'} — expira em {new Date(session.expires).toLocaleString('pt-BR')}</li>)}</ul>
+      <button className="plain" disabled={busy || data.sessions.length < 2} onClick={() => act('sessions/revoke-others')}>Encerrar outras sessões</button>
+      <button className="plain" disabled={busy} onClick={() => act('sessions/revoke-all')}>Sair de todas as sessões</button>
+    </>}
+  </section>;
 }
 function Location({ point, setPoint }) {
   const ref = useRef();
