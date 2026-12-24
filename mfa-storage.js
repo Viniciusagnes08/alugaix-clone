@@ -1,3 +1,4 @@
+import { verifyTotp } from './totp.js';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { digest } from './security.js';
 export function mfaKey(env = process.env) {
@@ -41,4 +42,14 @@ export function replaceRecoveryCodes(db,user) {
 export function consumeRecoveryCode(db,user,code) {
   if(typeof code !== 'string' || !/^[a-f0-9]{32}$/.test(code)) return false;
   return db.prepare('DELETE FROM mfa_recovery WHERE user=? AND digest=?').run(user,digest(code)).changes === 1;
+}
+
+// Caller must hold the same transaction as session issuance.
+export function consumeMfaFactor(db, key, user, code, now = Date.now()) {
+  const row = db.prepare('SELECT secret,last_counter FROM user_mfa WHERE user=? AND enabled=1').get(user);
+  if (!row || !key) return false;
+  if (typeof code === 'string' && /^[a-f0-9]{32}$/.test(code)) return consumeRecoveryCode(db,user,code);
+  const counter = verifyTotp(openSecret(key,row.secret,user),code,now,row.last_counter);
+  if (counter === null) return false;
+  return db.prepare('UPDATE user_mfa SET last_counter=? WHERE user=? AND enabled=1 AND last_counter<?').run(counter,user,counter).changes === 1;
 }
