@@ -9,7 +9,8 @@ import { rateLimit } from 'express-rate-limit';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { digest, hashPassword, matchesPassword, validOrigin } from './security.js';
-import { migrateAccountTokens } from './account-tokens.js';
+import { migrateAccountTokens, issueAccountToken, consumeAccountToken } from './account-tokens.js';
+import { accountMailConfig, sendAccountMail } from './account-mail.js';
 import sharp from 'sharp';
 import { stays } from './src/data.js';
 import { available, amenities, addDays, quote, todayISO, validDate } from './src/rules.js';
@@ -259,6 +260,42 @@ export function createApi(file, gateway = provider(), options = {}) {
       })
       .json({ ok: true });
   });
+  api.post('/password/forgot', authLimit, json, async (req, res) => {
+    const config = accountMailConfig();
+    if (!config) return res.status(503).json({ error: 'Recuperação de senha temporariamente indisponível.' });
+    const email = clean(req.body?.email, 254).toLowerCase();
+    const user = db.prepare('SELECT id,email FROM users WHERE email=? AND disabled=0 AND pending=0').get(email);
+    if (user) {
+      const token = transaction(() => issueAccountToken(db, user.id, 'reset'));
+      try { await sendAccountMail(config, user.email, 'reset', token); }
+      catch { console.error('Falha no envio de recuperação de conta.'); }
+    }
+    res.json({ ok: true });
+  });
+  api.post('/password/reset', authLimit, json, async (req, res) => {
+    const { token, password } = req.body || {};
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) ||
+        typeof password !== 'string' || password.length < 10 || password.length > 128)
+      fail('Confira o código e a senha.');
+    const salt = randomBytes(16).toString('hex');
+    const hash = await hashPassword(password, salt);
+    transaction(() => {
+      const id = consumeAccountToken(db, token, 'reset');
+      if (id === null || !db.prepare('UPDATE users SET salt=?,hash=? WHERE id=? AND disabled=0 AND pending=0').run(salt, hash, id).changes)
+        fail('Código inválido ou expirado.', 400);
+      db.prepare('DELETE FROM sessions WHERE user=?').run(id);
+    });
+    res.clearCookie('nostay', { path: '/' }).json({ ok: true });
+  });
+  api.post('/email/confirm', authLimit, json, (req, res) => {
+    transaction(() => {
+      const id = consumeAccountToken(db, req.body?.token, 'verify');
+      const user = id === null ? null : db.prepare('SELECT email FROM users WHERE id=? AND disabled=0 AND pending=0').get(id);
+      if (!user) fail('Código inválido ou expirado.');
+      db.prepare('INSERT INTO verified_emails(user,email,verified_at) VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET email=excluded.email,verified_at=excluded.verified_at').run(id,user.email,Date.now());
+    });
+    res.json({ ok: true });
+  });
   api.post('/logout', (req, res) => {
     db.prepare('DELETE FROM sessions WHERE token=?').run(req.token);
     res.clearCookie('nostay', { path: '/' }).json({ ok: true });
@@ -269,6 +306,14 @@ export function createApi(file, gateway = provider(), options = {}) {
   api.post('/sessions/revoke-all', authLimit, json, (req, res) => {
     db.prepare('DELETE FROM sessions WHERE user=?').run(req.account.id);
     res.clearCookie('nostay', { path: '/' }).json({ ok: true });
+  });
+  api.post('/email/request', authLimit, json, async (req, res) => {
+    const config = accountMailConfig();
+    if (!config) return res.status(503).json({ error: 'Confirmação de e-mail temporariamente indisponível.' });
+    const token = transaction(() => issueAccountToken(db, req.account.id, 'verify'));
+    try { await sendAccountMail(config, req.account.email, 'verify', token); }
+    catch { return res.status(503).json({ error: 'Não foi possível enviar a confirmação.' }); }
+    res.json({ ok: true });
   });
   api.get('/finance', billing.view);
   api.post(
