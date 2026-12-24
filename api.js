@@ -9,7 +9,7 @@ import { rateLimit } from 'express-rate-limit';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { digest, hashPassword, matchesPassword, validOrigin } from './security.js';
-import { migrateMfa } from './mfa-storage.js';
+import { migrateMfa, mfaKey, consumeMfaFactor } from './mfa-storage.js';
 import { migrateAccountTokens, issueAccountToken, consumeAccountToken } from './account-tokens.js';
 import { accountMailConfig, sendAccountMail } from './account-mail.js';
 import sharp from 'sharp';
@@ -249,6 +249,12 @@ export function createApi(file, gateway = provider(), options = {}) {
       ttl = 7 * 86400000;
     transaction(() => {
       const now = Date.now();
+      if (req.path === '/login' && db.prepare('SELECT 1 FROM user_mfa WHERE user=? AND enabled=1').get(id)) {
+        const key = mfaKey();
+        if (!key) fail('Autenticação multifator temporariamente indisponível.', 503);
+        if (!consumeMfaFactor(db, key, id, req.body?.mfaCode, now))
+          fail('Informe um código de autenticação válido.', 401);
+      }
       db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(req.token, now);
       db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token), id, now + ttl);
     });
