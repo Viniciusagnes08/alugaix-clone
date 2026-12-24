@@ -13,6 +13,8 @@ import {
   Check,
   CalendarDays,
   UsersRound,
+  Star,
+  MessageCircle,
 } from 'lucide-react';
 function Gallery({ stay }) {
   const [index, set] = useState(null),
@@ -195,22 +197,31 @@ export default function Detail({ id, path, navigate }) {
   };
   return (
     <main className="container detail">
-      {stay.paused && (
-        <p role="status">Anúncio pausado para novas reservas. Reservas existentes continuam válidas.</p>
-      )}
+      {stay.review ? (
+        <p role="status" className="notice-bar">
+          <b>Anúncio em análise.</b> Só você e a equipe veem esta página. Assim que for aprovado, ele aparece nas
+          buscas e passa a receber reservas.
+        </p>
+      ) : stay.paused ? (
+        <p role="status" className="notice-bar">Anúncio pausado para novas reservas. Reservas existentes continuam válidas.</p>
+      ) : null}
       <div className="detail-head">
         <div>
           <h1>{stay.name}</h1>
-          {stay.canChat&&!stay.mine&&<button className="plain" onClick={()=>{
-            const chat='/viajante?aba=mensagens&imovel='+stay.id;
-            navigate(user?chat:loginFor(chat));
-          }}>Falar com o anfitrião</button>}
           <div className="detail-meta">
-            {stay.area}, {stay.city}{' '}
-            {stay.reviews
-              ? ' · ★ ' + stay.rating.toFixed(1) + ' (' + stay.reviews + ' avaliações)'
-              : ' · Novo'}
-            {stay.demo ? ' · Imóvel de exemplo' : ''}
+            {stay.reviews ? (
+              <span className="meta-rating">
+                <Star size={15} fill="currentColor" aria-hidden="true" />
+                {stay.rating.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+                <u>{stay.reviews} {stay.reviews === 1 ? 'avaliação' : 'avaliações'}</u>
+              </span>
+            ) : (
+              <span className="meta-new">Novo no Vemora</span>
+            )}
+            <span>
+              {stay.area}, {stay.city}
+            </span>
+            {stay.demo && <span className="pill">Imóvel de exemplo</span>}
           </div>
         </div>
         <div>
@@ -265,6 +276,24 @@ export default function Detail({ id, path, navigate }) {
             {stay.area} · {stay.city}. A localização no mapa é aproximada.
           </p>
           <hr />
+          <h2>Avaliações</h2>
+          {stay.reviews ? (
+            <div className="review-summary">
+              <b>
+                <Star size={26} fill="currentColor" aria-hidden="true" />
+                {stay.rating.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+              </b>
+              <p>
+                {stay.demo
+                  ? 'Nota ilustrativa deste imóvel de exemplo.'
+                  : 'Média de ' + stay.reviews + (stay.reviews === 1 ? ' avaliação' : ' avaliações') +
+                    ' de hóspedes que concluíram a estadia pelo Vemora Host.'}
+              </p>
+            </div>
+          ) : (
+            <p>Ainda sem avaliações. Só quem conclui a estadia pelo Vemora Host pode avaliar.</p>
+          )}
+          <hr />
           <h2>Regras da casa</h2>
           <div className="rules">
             <span>Check-in a partir das 15h</span>
@@ -309,6 +338,17 @@ export default function Detail({ id, path, navigate }) {
             </button>
           )}
           {error && panel !== 'review' && <p role="alert">{error}</p>}
+          {stay.canChat && !stay.mine && (
+            <button
+              className="ghost-button wide chat-host"
+              onClick={() => {
+                const chat = '/viajante?aba=mensagens&imovel=' + stay.id;
+                navigate(user ? chat : loginFor(chat));
+              }}
+            >
+              <MessageCircle size={17} aria-hidden="true" /> Falar com o anfitrião
+            </button>
+          )}
           <small>
             {stay.demo
               ? 'Anúncio de exemplo. A reserva só vale neste sistema.'

@@ -148,13 +148,13 @@ export function Properties() {
   return (
     <Grid
       placeholder="Imóvel, cidade ou proprietário"
-      options={['Publicado', 'Pausado']}
+      options={['Em análise', 'Publicado', 'Pausado']}
       columns={['Imóvel', 'Proprietário', 'Capacidade', 'Diária', 'Situação', 'Ações']}
       rows={data.listings
         .filter(
           (s) =>
             match(s.name, s.city, users[s.owner]?.name) &&
-            (!stage || stage === (s.paused ? 'Pausado' : 'Publicado')),
+            (!stage || stage === (s.review ? 'Em análise' : s.paused ? 'Pausado' : 'Publicado')),
         )
         .map((s) => (
           <tr key={s.id}>
@@ -174,7 +174,7 @@ export function Properties() {
             <td>{s.guests}</td>
             <td>{money(s.price)}</td>
             <td>
-              <Badge off={s.paused}>{s.paused ? 'Pausado' : 'Publicado'}</Badge>
+              <Badge off={s.paused}>{s.review ? 'Em análise' : s.paused ? 'Pausado' : 'Publicado'}</Badge>
             </td>
             <td>
               <div className="controls">
@@ -557,6 +557,12 @@ function Listing({ stay }) {
         <input type="checkbox" name="paused" defaultChecked={!!stay.paused} />
         Pausar novas reservas
       </label>
+      {stay.review && (
+        <p className="review-hint">
+          <b>Anúncio aguardando aprovação.</b> Confira fotos, endereço e preço. Para aprovar e publicar, desmarque
+          “Pausar novas reservas” e salve.
+        </p>
+      )}
       <p>A pausa oculta o imóvel das buscas e mantém as reservas existentes.</p>
     </>
   );
@@ -907,5 +913,69 @@ export function Editor({ type, id, preset }) {
         )}
       </form>
     </Modal>
+  );
+}
+
+export function Contacts() {
+  const { data, match, stage, refresh, setNotice } = useAdmin();
+  const [busy, setBusy] = useState('');
+  const rows = (data.contacts || []).filter(
+    (m) =>
+      match(m.name, m.email, m.body, m.topicLabel) &&
+      (!stage || stage === (m.handled ? 'Respondida' : 'Pendente')),
+  );
+  async function mark(m) {
+    setBusy(m.id);
+    try {
+      await request('admin/contact', { id: m.id, handled: !m.handled });
+      await refresh();
+      setNotice(m.handled ? 'Mensagem reaberta' : 'Mensagem marcada como respondida');
+    } finally {
+      setBusy('');
+    }
+  }
+  return (
+    <>
+      <Grid
+        placeholder="Nome, e-mail ou mensagem"
+        options={['Pendente', 'Respondida']}
+        columns={['Recebida', 'Contato', 'Assunto', 'Mensagem', 'Situação', 'Ações']}
+        empty="Nenhuma mensagem de contato."
+        rows={rows.map((m) => (
+          <tr key={m.id}>
+            <td>{new Date(m.created).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}</td>
+            <td>
+              <span className="rowname">
+                <span>
+                  {m.name}
+                  <small>
+                    <a href={'mailto:' + m.email}>{m.email}</a>
+                    {m.phone ? ' · ' + m.phone : ''}
+                  </small>
+                </span>
+              </span>
+            </td>
+            <td>{m.topicLabel}</td>
+            <td className="wrap">{m.body}</td>
+            <td>
+              <Badge off={m.handled}>{m.handled ? 'Respondida' : 'Pendente'}</Badge>
+            </td>
+            <td>
+              <div className="controls">
+                <a className="button-link" href={'mailto:' + m.email + '?subject=' + encodeURIComponent('Vemora Host: ' + m.topicLabel)}>
+                  Responder
+                </a>
+                <button disabled={busy === m.id} onClick={() => mark(m)}>
+                  {m.handled ? 'Reabrir' : 'Marcar respondida'}
+                </button>
+              </div>
+            </td>
+          </tr>
+        ))}
+      />
+      <p className="method">
+        Mensagens do formulário público de contato. Responda pelo e-mail informado e marque como respondida.
+      </p>
+    </>
   );
 }

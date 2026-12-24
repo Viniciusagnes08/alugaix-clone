@@ -4,6 +4,7 @@ import { searchURL } from './booking';
 import { normalize } from './rules';
 import { CircleUserRound, LayoutDashboard, Menu, Search } from 'lucide-react';
 import BookingCalendar from './BookingCalendar';
+import Logo from './Logo';
 import { formatDate, readFilters } from './booking';
 
 export default function EnhancedSearchBar({ path, navigate, Link }) {
@@ -79,7 +80,7 @@ export default function EnhancedSearchBar({ path, navigate, Link }) {
       <header className="site-header">
         <div className="header-inner">
           <Link to="/" navigate={navigate} className="logo" aria-label="Vemora Host, página inicial">
-            Vemora <i>Host</i>
+            <Logo />
           </Link>
           <button
             className="mobile-search-trigger"
@@ -264,6 +265,9 @@ export default function EnhancedSearchBar({ path, navigate, Link }) {
             )}
           </div>
           <div className="account-actions">
+            <Link to={user ? '/anfitriao' : '/proprietarios'} navigate={navigate} className="host-link">
+              {user?.marketMode === 'host' ? 'Painel do anfitrião' : 'Anuncie seu imóvel'}
+            </Link>
             <div className="menu-area">
               <button
                 className="account-pill"
@@ -285,11 +289,23 @@ export default function EnhancedSearchBar({ path, navigate, Link }) {
               {menu && (
                 <nav className="menu-pop" onClick={() => setMenu(false)}>
                   {user ? (
-                    <strong>{user.name}</strong>
-                  ) : (
-                    <Link to="/entrar" navigate={navigate}>
-                      Entrar ou criar conta
+                    <Link to="/entrar" navigate={navigate} className="menu-account">
+                      <span className="initial">{user.name[0].toUpperCase()}</span>
+                      <span>
+                        <strong>{user.name}</strong>
+                        <small>Minha conta e segurança</small>
+                      </span>
                     </Link>
+                  ) : (
+                    <>
+                      <Link to="/entrar" navigate={navigate} className="menu-strong">
+                        Entrar
+                      </Link>
+                      <Link to="/entrar?criar=1" navigate={navigate}>
+                        Criar conta
+                      </Link>
+                      <hr />
+                    </>
                   )}
                   {user?.admin === 1 && !!user.modules?.length && (
                     <Link className="admin-shortcut" to={'/admin?aba=' + (user.modules.includes('hoje') ? 'hoje' : user.modules[0])} navigate={navigate}>
@@ -305,6 +321,7 @@ export default function EnhancedSearchBar({ path, navigate, Link }) {
                     ['proprietarios', 'Como anunciar'],
                     ['anfitriao', user ? 'Painel do anfitrião' : 'Anunciar meu imóvel'],
                     ...(user ? [['entrar?modo=escolher', 'Alternar entre viajar e anunciar']] : []),
+                    ['contato', 'Ajuda e contato'],
                   ].map(([to, label]) => (
                     <Link key={to} to={'/' + to} navigate={navigate}>
                       {label}

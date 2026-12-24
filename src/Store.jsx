@@ -15,7 +15,11 @@ export async function request(route, body) {
       : {},
   );
   const data = await res.json().catch(() => null);
-  if (!res.ok || !data) throw new Error(data?.error || 'Serviço indisponível. Tente novamente.');
+  if (!res.ok || !data)
+    throw Object.assign(new Error(data?.error || 'Serviço indisponível. Tente novamente.'), {
+      status: res.status,
+      data: data || {},
+    });
   return data;
 }
 export function Store({ children }) {

@@ -1,10 +1,12 @@
 import { GoogleLogin } from './GoogleLogin';
+import Logo from './Logo';
+import AccountCenter from './AccountCenter';
+const LocationPicker = React.lazy(() => import('./LocationPicker'));
 import React, { useState, useEffect, useRef } from 'react';
 import { useSite, request } from './Store';
 import { amenities, addDays, todayISO } from './rules';
 import { money } from './data';
 import { Compass, House, MapPin, ImagePlus, ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
-import L from 'leaflet';
 export const loginFor = (path) => '/entrar?voltar=' + encodeURIComponent(path);
 export function Login({ navigate, path }) {
   const { user, refresh } = useSite();
@@ -21,7 +23,7 @@ export function Login({ navigate, path }) {
   useEffect(() => {
     if (token) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
   }, [token]);
-  const [join, setJoin] = useState(false),
+  const [join, setJoin] = useState(() => new URLSearchParams(path.split('?')[1]).has('criar')),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const back = new URLSearchParams(path.split('?')[1]).get('voltar');
@@ -42,18 +44,21 @@ export function Login({ navigate, path }) {
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
+  const [mfa, setMfa] = useState(null);
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
     setError('');
+    const form = Object.fromEntries(new FormData(e.currentTarget));
     try {
-      await request(
-        invited ? 'accept' : join ? 'register' : 'login',
-        Object.fromEntries(new FormData(e.currentTarget)),
-      );
+      await request(invited ? 'accept' : join ? 'register' : 'login', mfa ? { ...mfa, ...form } : form);
+      setMfa(null);
       await finish();
     } catch (e) {
-      setError(e.message);
+      if (e.data?.mfaRequired && !mfa) {
+        setMfa({ email: form.email, password: form.password, code: form.code });
+        setError('');
+      } else setError(e.message);
     } finally {
       setBusy(false);
     }
@@ -64,29 +69,31 @@ export function Login({ navigate, path }) {
     try {
       const data = Object.fromEntries(new FormData(e.currentTarget));
       await request(recovery === 'forgot' ? 'password/forgot' : recovery === 'reset' ? 'password/reset' : 'email/confirm', { ...data, token });
-      setNotice(recovery === 'forgot' ? 'Se houver uma conta elegível, enviaremos as instruções.' : recovery === 'reset' ? 'Senha alterada. Entre novamente.' : 'E-mail confirmado.');
+      setNotice(recovery === 'forgot' ? 'Se houver uma conta com esse e-mail, enviaremos as instruções em instantes.' : recovery === 'reset' ? 'Senha alterada. Entre novamente com a nova senha.' : 'E-mail confirmado. Obrigado!');
       await refresh();
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
+  const reset = () => { setRecovery(''); setError(''); setNotice(''); setMfa(null); };
   if (recovery) return (
-    <main className="auth-page"><div className="login-card">
-      <h1>{recovery === 'forgot' ? 'Recuperar senha' : recovery === 'reset' ? 'Nova senha' : 'Confirmar e-mail'}</h1>
-      {notice ? <p role="status">{notice}</p> : <form onSubmit={recover}>
+    <AuthShell>
+      <h1>{recovery === 'forgot' ? 'Recuperar senha' : recovery === 'reset' ? 'Criar nova senha' : 'Confirmar e-mail'}</h1>
+      <p>{recovery === 'forgot' ? 'Informe o e-mail da conta. O link vale por 30 minutos.' : recovery === 'reset' ? 'Use pelo menos 10 caracteres. As outras sessões serão encerradas.' : 'Confirme para liberar reservas e anúncios.'}</p>
+      {notice ? <p className="form-note" role="status">{notice}</p> : <form className="stack-form" onSubmit={recover}>
         {recovery === 'forgot' && <label>E-mail<input type="email" name="email" required maxLength="254" autoComplete="email" /></label>}
         {recovery === 'reset' && <label>Nova senha<input type="password" name="password" required minLength="10" maxLength="128" autoComplete="new-password" /></label>}
         {error && <p role="alert">{error}</p>}
-        <button className="black-button" disabled={busy}>{busy ? 'Aguarde…' : 'Confirmar'}</button>
+        <button className="accent-button wide" disabled={busy}>{busy ? 'Aguarde…' : 'Confirmar'}</button>
       </form>}
-      <button className="plain" onClick={() => {setRecovery('');setError('');setNotice('');}}>Voltar para entrar</button>
-    </div></main>
+      <button className="plain" onClick={reset}>Voltar para entrar</button>
+    </AuthShell>
   );
   if (user && (!user.marketMode || path.includes('modo=escolher')))
     return (
       <main className="container simple-page mode-chooser">
-        <span className="eyebrow">Vemora Host</span>
-        <h1>Como você quer começar?</h1>
-        <p className="intro">Você pode mudar de modo pelo menu do perfil usando a mesma conta.</p>
+        <span className="eyebrow-text">Boas-vindas, {user.name.split(' ')[0]}</span>
+        <h1>Como você quer <em>começar?</em></h1>
+        <p className="intro">Uma só conta serve para viajar e anunciar. Dá para trocar depois pelo menu do perfil.</p>
         <div className="mode-grid">
           <button disabled={busy} onClick={()=>choose('traveler')}>
             <Compass aria-hidden="true"/><strong>Quero viajar</strong>
@@ -100,158 +107,110 @@ export function Login({ navigate, path }) {
         {error && <p role="alert">{error}</p>}
       </main>
     );
-  if (user)
-    return (
-      <main className="container simple-page">
-        <h1>Olá, {user.name}</h1>
-        <AccountSecurity refresh={refresh} />
-        <button className="black-button" onClick={() => navigate(next)}>
-          Continuar
-        </button>
-      </main>
-    );
+  if (user) return <AccountCenter navigate={navigate} next={back ? next : ''} />;
+  const title = mfa ? 'Verificação em duas etapas' : invited ? 'Aceitar convite' : join ? 'Criar sua conta' : 'Entrar no Vemora Host';
   return (
-    <main className="auth-page">
-      <div className="login-card">
-        <h1>{invited ? 'Aceitar convite' : join ? 'Criar conta' : 'Entrar na conta'}</h1>
-        <p>
-          {back?.startsWith('/imovel/')
+    <AuthShell>
+      <h1>{title}</h1>
+      <p>
+        {mfa
+          ? 'Abra o aplicativo autenticador e digite o código de 6 dígitos. Sem o celular? Use um código de recuperação.'
+          : back?.startsWith('/imovel/')
             ? 'Suas datas estão guardadas. Entre para revisar a reserva.'
-            : 'Entre para reservar por temporada ou anunciar seu imóvel.'}
-        </p>
-        {!invited && <GoogleLogin done={finish} />}
-        <form onSubmit={submit}>
-          {invited && (
-            <label>
-              Código do convite
-              <input name="code" type="password" required autoComplete="off" />
-            </label>
-          )}
-          {join && (
-            <label>
-              Nome
-              <input name="name" minLength="2" maxLength="70" required autoComplete="name" />
-            </label>
-          )}
+            : join
+              ? 'Leva menos de um minuto. A mesma conta serve para viajar e anunciar.'
+              : 'Entre para reservar por temporada ou anunciar seu imóvel.'}
+      </p>
+      {mfa ? (
+        <form className="stack-form" onSubmit={submit}>
           <label>
-            E-mail
-            <input required type="email" name="email" autoComplete="email" maxLength="254" />
+            Código de verificação
+            <input name="mfaCode" required autoFocus autoComplete="one-time-code" inputMode="text"
+              maxLength="40" spellCheck={false} autoCapitalize="none" placeholder="000000" className="code-input" />
           </label>
-          <label>
-            Senha
-            <input
-              required
-              type="password"
-              name="password"
-              minLength="10"
-              maxLength="128"
-              autoComplete={invited || join ? 'new-password' : 'current-password'}
-              placeholder="Pelo menos 10 caracteres"
-            />
-          </label>
-          {!invited && !join && (
-            <details>
-              <summary>Uso autenticação em duas etapas</summary>
-              <label>
-                Código do autenticador ou de recuperação
-                <input name="mfaCode" autoComplete="one-time-code" maxLength="32" spellCheck={false} autoCapitalize="none" />
-              </label>
-              <p>Informe os seis dígitos do aplicativo autenticador ou um código de recuperação.</p>
-            </details>
-          )}
-          {error && <span role="alert">{error}</span>}
-          <button className="black-button" disabled={busy}>
-            {busy ? 'Aguarde…' : invited ? 'Definir senha e entrar' : join ? 'Criar conta' : 'Entrar'}
-          </button>
+          {error && <p role="alert">{error}</p>}
+          <button className="accent-button wide" disabled={busy}>{busy ? 'Verificando…' : 'Verificar e entrar'}</button>
+          <button type="button" className="plain" onClick={reset}>Usar outra conta</button>
         </form>
-        <button
-          className="plain"
-          onClick={() => {
-            setInvited(false);
-            setJoin(!invited && !join);
-            setError('');
-          }}
-        >
-          {invited || join ? 'Já tenho uma conta' : 'Criar uma conta'}
-        </button>
-        {!invited && !join && <button className="plain" onClick={() => {setRecovery('forgot');setError('');setNotice('');}}>Esqueci minha senha</button>}
-        {!invited && (
-          <button
-            className="plain"
-            onClick={() => {
-              setJoin(false);
-              setInvited(true);
-              setError('');
-            }}
-          >
-            Tenho um convite
-          </button>
-        )}
-      </div>
-    </main>
+      ) : (
+        <>
+          {!invited && <GoogleLogin done={finish} />}
+          <form className="stack-form" onSubmit={submit}>
+            {invited && (
+              <label>
+                Código do convite
+                <input name="code" type="password" required autoComplete="off" />
+              </label>
+            )}
+            {join && (
+              <label>
+                Nome completo
+                <input name="name" minLength="2" maxLength="70" required autoComplete="name" />
+              </label>
+            )}
+            <label>
+              E-mail
+              <input required type="email" name="email" autoComplete={invited || join ? 'email' : 'username'} maxLength="254" />
+            </label>
+            <label>
+              <span className="label-row">
+                Senha
+                {!invited && !join && <button type="button" className="plain inline" onClick={() => {setRecovery('forgot');setError('');setNotice('');}}>Esqueci a senha</button>}
+              </span>
+              <input
+                required
+                type="password"
+                name="password"
+                minLength="10"
+                maxLength="128"
+                autoComplete={invited || join ? 'new-password' : 'current-password'}
+                placeholder={invited || join ? 'Pelo menos 10 caracteres' : ''}
+              />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <button className="accent-button wide" disabled={busy}>
+              {busy ? 'Aguarde…' : invited ? 'Definir senha e entrar' : join ? 'Criar conta' : 'Entrar'}
+            </button>
+          </form>
+          <div className="auth-switch">
+            <button
+              className="plain"
+              onClick={() => {
+                setInvited(false);
+                setJoin(!invited && !join);
+                setError('');
+              }}
+            >
+              {invited || join ? 'Já tenho uma conta' : 'Criar uma conta'}
+            </button>
+            {!invited && (
+              <button className="plain" onClick={() => { setJoin(false); setInvited(true); setError(''); }}>
+                Tenho um convite
+              </button>
+            )}
+          </div>
+          {join && <p className="fine-print">Ao criar a conta, você concorda com o uso dos dados descrito em <a href="/privacidade">Privacidade</a>.</p>}
+        </>
+      )}
+    </AuthShell>
   );
 }
-function AccountSecurity({ refresh }) {
-  const [data, setData] = useState(null);
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    request('account/security').then(value => { if (active) setData(value); })
-      .catch(e => { if (active) setError(e.message); });
-    return () => { active = false; };
-  }, []);
-  async function act(route) {
-    setBusy(true); setError(''); setMessage('');
-    try {
-      await request(route, {});
-      if (route === 'sessions/revoke-all') { await refresh(); return; }
-      setData(await request('account/security'));
-      setMessage(route === 'email/request' ? 'Link de confirmação solicitado. Confira seu e-mail.' : 'Outras sessões encerradas.');
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
-  }
-  return <section aria-label="Segurança da conta">
-    <h2>Segurança da conta</h2>
-    {error && <p role="alert">{error}</p>}
-    {message && <p role="status">{message}</p>}
-    {data && <>
-      <p>{data.email} — {data.verified ? 'E-mail confirmado' : 'E-mail não confirmado'}</p>
-      {!data.verified && <button className="plain" disabled={busy || !data.mailAvailable} onClick={() => act('email/request')}>Enviar confirmação de e-mail</button>}
-      {!data.verified && !data.mailAvailable && <p>Envio de confirmação temporariamente indisponível.</p>}
-      <h3>Sessões ativas ({data.sessions.length})</h3>
-      <ul>{data.sessions.map((session, index) => <li key={index}>{session.current ? 'Sessão atual' : 'Outra sessão'} — expira em {new Date(session.expires).toLocaleString('pt-BR')}</li>)}</ul>
-      <button className="plain" disabled={busy || data.sessions.length < 2} onClick={() => act('sessions/revoke-others')}>Encerrar outras sessões</button>
-      <button className="plain" disabled={busy} onClick={() => act('sessions/revoke-all')}>Sair de todas as sessões</button>
-    </>}
-  </section>;
-}
-function Location({ point, setPoint }) {
-  const ref = useRef();
-  useEffect(() => {
-    const map = L.map(ref.current).setView([-24.73, -53.74], 10);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© OpenStreetMap',
-    }).addTo(map);
-    let pin;
-    map.on('click', (e) => {
-      const coords = [+e.latlng.lat.toFixed(3), +e.latlng.wrap().lng.toFixed(3)];
-      if (pin) pin.setLatLng(coords);
-      else pin = L.circleMarker(coords, { color: '#111', fillOpacity: 1 }).addTo(map);
-      setPoint(coords);
-    });
-    return () => map.remove();
-  }, []);
+function AuthShell({ children }) {
+  const { list } = useSite();
+  const art = list.find((s) => !s.paused) || list[0];
   return (
-    <>
-      <h2>
-        <MapPin /> Localização aproximada
-      </h2>
-      <p>Toque no mapa para escolher uma referência do bairro. O ponto ficará público.</p>
-      <div className="pick-map" ref={ref} />
-      <p role="status">{point?.join(', ') || 'Selecione um ponto'}</p>
-    </>
+    <main className="auth-page">
+      <div className="auth-shell">
+        <aside className="auth-art" aria-hidden="true">
+          {art && <img src={art.image} alt="" />}
+          <div>
+            <Logo size={32} />
+            <p>Estadias por temporada com reserva confirmada na hora e conversa direta com o anfitrião.</p>
+          </div>
+        </aside>
+        <div className="login-card">{children}</div>
+      </div>
+    </main>
   );
 }
 const asURL = (file) =>
@@ -420,7 +379,9 @@ export function Listing({ navigate }) {
             </div>
           ))}
         </div>
-        <Location point={point} setPoint={setPoint} />
+        <React.Suspense fallback={<div className="pick-map loading">Carregando mapa…</div>}>
+          <LocationPicker point={point} setPoint={setPoint} />
+        </React.Suspense>
         {error && <p role="alert">{error}</p>}
         <button className="black-button" disabled={busy}>
           {busy ? 'Processando…' : 'Publicar imóvel'}

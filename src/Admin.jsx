@@ -7,6 +7,7 @@ import React, { createContext, useState, useEffect, useContext, useRef } from 'r
 import {
   KeyRound,
   ShieldCheck,
+  Inbox,
   LayoutDashboard,
   CalendarRange,
   Building2,
@@ -32,7 +33,7 @@ import { loginFor, Schedule } from './Account';
 import { todayISO, addDays, nightsBetween, normalize } from './rules';
 import { metrics, br } from './reports';
 import { Overview, Calendar, Finance, Reports } from './Insights';
-import { Profiles, UserDirectory, People, Properties, Reservations, Activity, Editor } from './Management';
+import { Profiles, UserDirectory, People, Properties, Reservations, Activity, Editor, Contacts } from './Management';
 import './admin.css';
 
 const pages = [
@@ -49,9 +50,10 @@ const pages = [
   ['automacoes', 'Automações', Workflow, Automation],
   ['usuarios', 'Usuários', ShieldCheck, UserDirectory],
   ['perfis', 'Perfis de acesso', KeyRound, Profiles],
+  ['contatos', 'Contatos', Inbox, Contacts],
   ['atividade', 'Atividade', History, Activity],
 ];
-export const moduleOptions = pages.filter(([k])=>k!=='perfis').map(([key,label]) => [key,label]);
+export const moduleOptions = pages.filter(([k])=>!['perfis','contatos'].includes(k)).map(([key,label]) => [key,label]);
 const Context = createContext(null);
 export const useAdmin = () => useContext(Context);
 const date = new Date(todayISO() + 'T12:00:00Z');
@@ -148,7 +150,9 @@ function Dashboard({ site, path, navigate }) {
     [stage, setStage] = useState('');
   const seq = useRef(0);
   const tab = new URLSearchParams(path.split('?')[1]).get('aba');
-  const can = key => key === 'perfis' ? !!site.user.master : site.user.modules.includes(key);
+  const can = key => key === 'perfis' ? !!site.user.master
+    : key === 'contatos' ? ['usuarios','hospedes','proprietarios'].some(k => site.user.modules.includes(k))
+    : site.user.modules.includes(key);
   const visible = pages.filter(([k]) => can(k));
   const [page, title, , Page] = visible.find(([k]) => k === tab) || visible[0];
   const timed = ['inicio', 'reservas', 'ocupacao', 'faturamento', 'financeiro', 'relatorios'].includes(
