@@ -15,7 +15,7 @@ export function useFinance(admin = false, version) {
     seq = useRef(0);
   const load = useCallback(async () => {
     const id = ++seq.current;
-    if (!user?.id) return set(null);
+    if (!user?.id || (admin && !user.modules?.includes('financeiro'))) return set(null);
     try {
       const next = await request('finance' + (admin ? '?admin=1' : ''));
       if (id === seq.current) {
@@ -28,7 +28,7 @@ export function useFinance(admin = false, version) {
         setError(e.message);
       }
     }
-  }, [user?.id, admin]);
+  }, [user?.id, admin, user?.modules?.includes('financeiro')]);
   useEffect(() => {
     load();
   }, [load, version]);
@@ -37,9 +37,11 @@ export function useFinance(admin = false, version) {
       if (!document.hidden) load();
     }, 30000);
     window.addEventListener('focus', load);
+    window.addEventListener('vemora:finance',load);
     return () => {
       clearInterval(t);
       window.removeEventListener('focus', load);
+      window.removeEventListener('vemora:finance',load);
     };
   }, [load]);
   return { data: data && user?.id === data.uid ? data : null, load, error };
@@ -87,8 +89,14 @@ export function OwnerStatement() {
     </details>
   );
 }
-export function GuestBill({ account: a, stay, load }) {
+export function GuestBill({ account: a, stay, load, checkout=false }) {
   const [show, setShow] = useState(false);
+  const opened=useRef(false);
+  useEffect(()=>{
+    if(checkout&&!opened.current&&a?.due&&!a.cancelled&&['sandbox','live','internal'].includes(a.mode)){
+      opened.current=true;setShow(true);
+    }
+  },[checkout,a]);
   if (!a) return null;
   return (
     <div className="guest-pay">
@@ -107,14 +115,14 @@ export function GuestBill({ account: a, stay, load }) {
         {a.status}
         {!!a.due && !a.cancelled ? ' · ' + cash(a.due) : ''}
       </span>
-      {show && <Payment key={a.id} a={a} title={stay.name} close={() => setShow(false)} load={load} />}
+      {show && <Payment key={a.id} checkout={checkout} a={a} title={stay.name} close={() => setShow(false)} load={load} />}
     </div>
   );
 }
-export function Payment({ a, close, load, title, admin = false, owner, transfers }) {
+export function Payment({ a, close, load, title, admin = false, owner, transfers, checkout }) {
   const [deposit, choose] = useState(false),
     [method, select] = useState('PIX');
-  const [stage, setStage] = useState(''),
+  const [stage, setStage] = useState(checkout&&!a.moves.length?'charge':''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [pix, setPix] = useState(null),
@@ -126,6 +134,14 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
   const amount = deposit && signal ? a.depositDue : a.due;
   const pending = a.moves.some((m) => ['creating', 'pending', 'review', 'refunding'].includes(m.state));
   const payable = !!a.due && !pending && !a.cancelled && a.status !== 'Revisar';
+  const shown=useRef(null);
+  const pixMove=!admin&&!a.cancelled&&a.moves.find(m=>m.method==='PIX'&&m.state==='pending'&&['live','sandbox','internal'].includes(m.mode)&&!m.pix?.reported);
+  useEffect(()=>{
+    if(!busy&&pixMove&&shown.current!==pixMove.id){
+      shown.current=pixMove.id;
+      run({action:'pix',id:pixMove.id});
+    }
+  },[pixMove?.id,busy]);
   const start = (action, m = null) => {
     setMove(m);
     setStage(action);
@@ -157,7 +173,8 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget));
     const b = { ...f, action: stage, booking: a.id, id: move?.id };
-    if (stage === 'manual') {
+    if(stage==='confirmPix'||stage==='void')b.checked=f.checked==='on';
+    if (stage === 'manual'||stage==='confirmPix') {
       b.cents = cents(f.amount);
       b.fee = cents(f.fee);
     }
@@ -165,6 +182,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
       b.cents = a.share;
       b.owner = a.owner;
     }
+    if(stage==='confirmPix')b.reference=String(f.reference).trim();
     if (stage === 'refund') b.cents = move.cents;
     if (stage === 'charge') {
       b.cents = amount;
@@ -174,18 +192,19 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
     run(b);
   }
   const actions = {
+    confirmPix:'Confirmar crédito no extrato',
     manual: 'Registrar recebimento',
     charge: test ? 'Criar cobrança de teste' : 'Gerar cobrança',
     payout: demo ? 'Simular repasse' : 'Enviar Pix ao proprietário',
     recordPayout: 'Registrar repasse externo',
     refund:
-      move?.mode === 'manual'
+      ['manual','internal'].includes(move?.mode)
         ? 'Registrar devolução externa'
         : demo
           ? 'Simular estorno'
           : 'Solicitar estorno integral',
     void: 'Cancelar cobrança',
-    sync: 'Consultar no Asaas',
+    sync: 'Consultar no provedor',
   };
   return (
     <Modal
@@ -206,9 +225,12 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
           <p className="alert-test">
             {demo
               ? 'Simulação local. Nenhum pagamento ou repasse real.'
-              : 'Ambiente de testes do Asaas. Use apenas dados de teste.'}
+              : 'Ambiente de testes. Use apenas dados de teste.'}
           </p>
         )}
+        {!test&&!a.cancelled&&a.status!=='Revisar'&&a.received>0&&<p role="status" style={{color:'#105c4c',fontWeight:700}}>
+          <CheckCircle2 size={18}/> {a.due||a.confirmed?'Recebimento parcial':'Pagamento recebido'} · {cash(a.received)}
+        </p>}
         <div className="pay-bal">
           <span>
             Reserva<b>{cash(a.total)}</b>
@@ -264,7 +286,15 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                     {m.reason ? ' · ' + m.reason : ''}
                   </small>
                 )}
-                {m.state === 'pending' && !a.cancelled && m.kind === 'charge' && m.mode !== 'demo' && (
+                {m.pix&&<div>
+                  <small>Recebedor · {m.pix.receiver}</small>
+                  <small>Identificador Pix · {m.pix.txid}</small>
+                  {m.state==='pending'&&(m.pix.reported?
+                    <p role="status">Pagamento informado. Aguardando conferência no extrato. Não pague novamente.</p>:
+                    !admin&&!a.cancelled&&<p>Confira o recebedor e o valor no banco. Após pagar, avise a equipe abaixo.</p>)}
+                  {m.state==='pending'&&admin&&<button className="paygo" onClick={()=>start('confirmPix',m)}>Conferir crédito Pix</button>}
+                </div>}
+                {m.state === 'pending' && !a.cancelled && m.kind === 'charge' && m.mode !== 'demo' && !m.pix?.reported && (
                   <>
                     {m.method === 'PIX' && (
                       <button disabled={busy} onClick={() => run({ action: 'pix', id: m.id })}>
@@ -274,7 +304,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                     )}
                     {m.link && (
                       <a href={m.link} rel="noopener noreferrer" target="_blank">
-                        Abrir pagamento no Asaas <ArrowUpRight size={15} />
+                        {m.method==='CREDIT_CARD'?'Pagar com cartão de crédito':'Abrir pagamento'} <ArrowUpRight size={15} />
                       </a>
                     )}
                     {pix?.id === m.id && (
@@ -303,6 +333,8 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                   </>
                 )}
                 <div className="payactions">
+                  {m.pix&&!admin&&!m.pix.reported&&m.state==='pending'&&!a.cancelled&&
+                    <button disabled={busy} onClick={()=>run({action:'reportPix',id:m.id})}>Já fiz o Pix</button>}
                   {m.mode === 'demo' && m.state === 'pending' && !a.cancelled && (
                     <button
                       className="paygo"
@@ -324,7 +356,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                       Consultar
                     </button>
                   )}
-                  {m.kind === 'charge' && m.state === 'pending' && (
+                  {m.kind === 'charge' && m.state === 'pending' && (!m.pix||admin) && (
                     <button onClick={() => start('void', m)}>Cancelar cobrança</button>
                   )}
                   {admin &&
@@ -347,7 +379,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                 Registrar recebimento externo
               </button>
             )}
-            {admin && a.ready && (
+            {admin && a.ready && !a.automatic && (
               <div className="payactions">
                 {(demo || (transfers && a.mode !== 'offline')) && (
                   <button className="paygo" onClick={() => start('payout')}>
@@ -382,14 +414,15 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                   </div>
                 )}
                 <div className="payoptions">
-                  {['PIX', 'CREDIT_CARD'].map((k) => (
+                  {(a.mode==='internal'||demo?['PIX']:['PIX', 'CREDIT_CARD']).map((k) => (
                     <button key={k} type="button" aria-pressed={method === k} onClick={() => select(k)}>
                       {k === 'PIX' ? <QrCode size={18} /> : <CreditCard size={18} />}
                       {methods[k]}
                     </button>
                   ))}
                 </div>
-                {!demo && (
+                {a.mode==='internal'&&<p>O Pix será confirmado pela equipe após a conferência do extrato bancário.</p>}
+                {!demo && a.mode!=='internal' && (
                   <>
                     <label>
                       CPF ou CNPJ do pagador
@@ -402,7 +435,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                       />
                     </label>
                     <p>
-                      Seu nome, e-mail e documento serão enviados ao Asaas. Dados do cartão são
+                      Seu nome, e-mail e documento serão enviados ao provedor. Dados do cartão são
                       informados somente na página do provedor.
                     </p>
                   </>
@@ -441,7 +474,13 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                 </label>
               </>
             )}
-            {['manual', 'recordPayout'].includes(stage) && (
+            {stage==='confirmPix'&&<>
+              <p>Confira o crédito de {cash(move.cents)} e o identificador {move.pix.txid} diretamente no banco.</p>
+              <label>Valor creditado antes das taxas (R$)<input type="number" name="amount" step=".01" required min=".01"/></label>
+              <label>Taxa bancária (R$)<input type="number" name="fee" step=".01" required min="0" defaultValue="0"/></label>
+              <label><input type="checkbox" name="checked" required/> Verifiquei o crédito no extrato</label>
+            </>}
+            {['manual', 'recordPayout','confirmPix'].includes(stage) && (
               <>
                 <p>Registre somente uma movimentação já realizada fora do sistema.</p>
                 <label>
@@ -449,7 +488,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                   <input required type="date" name="date" defaultValue={todayISO()} max={todayISO()} />
                 </label>
                 <label>
-                  Referência do comprovante
+                  {stage==='confirmPix'?'EndToEndId do Pix (32 caracteres)':'Referência do comprovante'}
                   <input name="reference" required minLength="3" maxLength="120" />
                 </label>
               </>
@@ -479,11 +518,12 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                 </label>
               </>
             )}
+            {stage==='void'&&move.pix&&<label><input type="checkbox" name="checked" required/> Conferi o extrato e não houve crédito. O código estático ainda pode ser pago pelo banco.</label>}
             {stage === 'void' && <p>Cancelar a cobrança de {cash(move.cents)} mantém a reserva.</p>}
             {stage === 'refund' && (
               <>
                 <p>
-                  {move.mode === 'manual'
+                  {['manual','internal'].includes(move.mode)
                     ? 'Confirme a devolução já realizada de '
                     : 'Estornar integralmente '}
                   {cash(move.cents)}. A reserva mantém sua situação atual.
@@ -496,7 +536,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
             )}
             {stage === 'sync' && (
               <label>
-                ID da operação no Asaas
+                ID da operação no provedor
                 <input name="remote" required={move.kind === 'payout'} />
               </label>
             )}

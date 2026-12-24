@@ -1,3 +1,4 @@
+import {emailHtml} from './communication';
 import React, { useState } from 'react';
 import {
   Bell,
@@ -36,7 +37,7 @@ const states = {
   skipped: 'Ignorada',
 };
 const channels = { email: Mail, whatsapp: MessagesSquare, crm: Plug, inbox: Bell };
-const tabs = ['Mensagens', 'Regras', 'Check-in', 'Pesquisas', 'Calendários', 'Integrações'];
+const tabs = ['Mensagens', 'Regras', 'Check-in', 'Pesquisas', 'Calendários', 'Integrações','E-mail e WhatsApp'];
 function Summary({ items }) {
   return (
     <div className="kpis">
@@ -144,7 +145,7 @@ function Logs({ model, save }) {
           <table>
             <thead>
               <tr>
-                {['Assunto', 'Hóspede', 'Canal', 'Situação', 'Horário', 'Ações'].map((k) => (
+                {['Assunto', 'Destinatário', 'Canal', 'Situação', 'Horário', 'Ações'].map((k) => (
                   <th key={k}>{k}</th>
                 ))}
               </tr>
@@ -156,7 +157,7 @@ function Logs({ model, save }) {
                     <b>{j.title}</b>
                     <small>#{j.booking.slice(0, 8)}</small>
                   </td>
-                  <td data-label="Hóspede">{users[j.recipient]?.name}</td>
+                  <td data-label="Destinatário">{users[j.recipient]?.name}<small>{j.audience||'Viajante'}</small></td>
                   <td data-label="Canal">{names[j.channel]}</td>
                   <td data-label="Situação">
                     <span className={'badge ' + (trouble(j) || j.state === 'skipped' ? 'off' : '')}>
@@ -227,8 +228,10 @@ function Logs({ model, save }) {
     </>
   );
 }
-function Rules({ model, save }) {
+function Rules({ model, save, financial=false }) {
   const [rule, pick] = useState(null);
+  const [audience,setAudience]=useState('Viajante');
+  const [example,preview]=useState(null);
   const {
     data: { rules, names },
     busy,
@@ -243,12 +246,19 @@ function Rules({ model, save }) {
     <>
       <section className="box">
         <header>
-          <h2>Regras de comunicação</h2>
+          <h2>{financial?'Avisos de pagamento':'Regras de comunicação'}</h2>
         </header>
-        {rules.map((r) => (
+        {financial&&<>
+          <p>Os avisos acompanham os eventos da reserva. Promoções ficam fora deste fluxo. Cada pessoa autoriza os canais em <a href="/viajante?preferencias=1">Preferências de contato</a>.</p>
+          <div className="controls">{['Viajante','Anfitrião','Financeiro'].map(a=><button key={a} className={a===audience?'primary':''} onClick={()=>setAudience(a)}>{a}</button>)}</div>
+          <p className="method">{model.data.live?'Canais conforme a configuração do servidor.':'Modo de prévia. Nenhum envio externo.'} A confirmação do Pix depende da conferência do crédito. Cartão depende de integração.</p>
+        </>}
+        {rules.filter(r=>financial?r.audience===audience:!r.audience).map((r) => (
           <div className="flow-row" key={r.kind}>
             <div>
               <b>{r.title}</b>
+              {financial&&<><small>{r.body}</small><small>{r.kind} · {r.template||'Modelo Meta não associado'}</small>
+                <button onClick={()=>preview(r)}>Prévia dos canais</button></>}
               <small>
                 {['reminder', 'checkin', 'checkout'].includes(r.kind)
                   ? r.days + ' dia(s) antes ' + (r.kind === 'checkout' ? 'da saída' : 'da entrada')
@@ -260,7 +270,7 @@ function Rules({ model, save }) {
             <div className="channel-tags">
               {Object.entries(channels).map(
                 ([k, Icon]) =>
-                  (k === 'inbox' || !!r[k]) && (
+                  (!financial||['email','whatsapp'].includes(k))&&(k === 'inbox' || !!r[k]) && (
                     <span title={names[k]} key={k}>
                       <Icon size={16} />
                       {names[k]}
@@ -276,9 +286,10 @@ function Rules({ model, save }) {
         ))}
         <p className="method">
           A caixa interna acompanha as regras ativas. O envio externo depende da configuração e das
-          preferências do hóspede. Uma regra pausada ignora os eventos que vencem durante a pausa.
+          preferências do destinatário. Uma regra pausada ignora os eventos que vencem durante a pausa.
         </p>
       </section>
+      {example&&<Preview item={example} close={()=>preview(null)}/>}
       {rule && (
         <Modal kind="ops editbox" title={rule.title} close={close}>
           <form
@@ -315,12 +326,11 @@ function Rules({ model, save }) {
               <textarea name="body" required rows="5" maxLength="700" defaultValue={rule.body} />
             </label>
             <small>
-              {'Campos disponíveis — {nome}, {imovel}, {entrada}, {saida}, {codigo}, {total}, {saldo}'}
-              {['payment', 'refund'].includes(rule.kind) ? ', {valor}' : ''}
+              {financial?'Campos disponíveis — {nome}, {imovel}, {codigo}, {valor}, {metodo}':'Campos disponíveis — {nome}, {imovel}, {entrada}, {saida}, {codigo}, {total}, {saldo}'}
             </small>
             <b>Canais externos</b>
             <div className="controls">
-              {['email', 'whatsapp', 'crm'].map((k) => (
+              {(rule.kind.startsWith('notice_')?['email','whatsapp']:['email', 'whatsapp', 'crm']).map((k) => (
                 <label className="check" key={k}>
                   <input type="checkbox" name={k} defaultChecked={!!rule[k]} />
                   {names[k]}
@@ -617,8 +627,8 @@ function Calendars({ model, save, stay }) {
 }
 function Connections({ data }) {
   const descriptions = {
-    email: 'Resend · usa o e-mail cadastrado e a autorização do hóspede.',
-    whatsapp: 'Twilio · requer número autorizado e modelo de mensagem aprovado.',
+    email: 'Resend · usa o e-mail cadastrado e a autorização do destinatário.',
+    whatsapp: (data.meta?'Meta Cloud API':data.ready.whatsapp?'Twilio':'Meta Cloud API ou Twilio')+' · requer autorização e modelo aprovado.',
     crm: 'Webhook assinado · envia os eventos da reserva ao sistema conectado.',
   };
   return (
@@ -675,7 +685,7 @@ export function Automation() {
   return (
     <div className="desk-pay auto-panel">
       <section className="paynav">
-        {tabs.map((t) => (
+        {tabs.filter(t=>t!==tabs[6]||data.financial).map((t) => (
           <button
             key={t}
             aria-current={tab === t ? 'page' : undefined}
@@ -744,6 +754,21 @@ export function Automation() {
       {tab === tabs[3] && <Reviews model={model} save={save} />}
       {tab === tabs[4] && <Calendars model={model} save={save} stay={stay} key={stay} />}
       {tab === tabs[5] && <Connections data={data} />}
+      {tab === tabs[6] && data.financial && <Rules financial model={model} save={save} />}
     </div>
   );
+}
+
+function Preview({item,close}){
+  const values={metodo:'Pix',valor:'R$ 420,00',imovel:'Casa do Lago',nome:'Marina',codigo:'VH123456',entrada:'12/08',saida:'15/08',saldo:'R$ 0,00',total:'R$ 420,00'};
+  const link=location.origin+({'Viajante':'/viajante?aba=pagamentos','Anfitrião':'/anfitriao?aba=ganhos','Financeiro':'/admin?aba=financeiro'}[item.audience]);
+  const content={title:item.title,text:item.body.replace(/\{(\w+)\}/g,(_,key)=>values[key]||'')};
+  return <Modal title={'Prévia · '+item.audience} kind="ops editbox" close={close}>
+    <p>Dados de exemplo. Nenhuma mensagem será enviada.</p>
+    <h3>E-mail</h3>
+    <iframe sandbox="" title="Exemplo de e-mail" style={{width:'100%',height:420,border:0}} srcDoc={emailHtml(content,link,location.origin+'/viajante?preferencias=1')}/>
+    <h3>WhatsApp · conteúdo do modelo</h3>
+    <div className="sample" style={{background:'#e4f6ec',padding:18,overflowWrap:'anywhere'}}><b>{item.title}</b><p>{content.text}</p><small>{link}</small></div>
+    <p>A apresentação depende do modelo aprovado no WhatsApp.</p>
+  </Modal>
 }

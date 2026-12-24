@@ -10,7 +10,8 @@ const base = resolve(
 mkdirSync(base, { recursive: true, mode: 0o700 });
 const app = express();
 app.disable('x-powered-by');
-const { api, run } = createApi(resolve(base, 'stay.sqlite'));
+if (process.env.NOSTAY_ONE_PROXY === '1') app.set('trust proxy', 1);
+const { api, run, payHosts } = createApi(resolve(base, 'stay.sqlite'));
 app.use('/api', api);
 const dev = process.argv.includes('--dev');
 const args = process.argv;
@@ -32,8 +33,11 @@ if (dev) {
   app.get('/{*path}', (req, res) => res.sendFile(resolve(dist, 'index.html')));
 }
 app.listen(port, host, () => {
-  console.log('Nó Stay em http://' + host + ':' + port);
+  console.log('Vemora Host em http://' + host + ':' + port);
   const tick = () => run().catch(() => console.error('Falha no ciclo de automações. Confira o painel.'));
+  const settle=()=>payHosts().catch(()=>console.error('Falha no ciclo de repasses.'));
+  settle();
+  setInterval(settle,60000).unref();
   tick();
   setInterval(tick, 60000).unref();
 });

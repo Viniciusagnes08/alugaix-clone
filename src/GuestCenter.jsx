@@ -64,7 +64,7 @@ export function useMessages(admin, version) {
 }
 export function GuestCenter({ messages, list, mine }) {
   const { data, error, setError, save, load, busy } = messages;
-  const [panel, open] = useState('');
+  const [panel, open] = useState(()=>new URLSearchParams(location.search).get('preferencias')==='1'?'options':'');
   const close = () => {
     open('');
     setError('');
@@ -82,14 +82,14 @@ export function GuestCenter({ messages, list, mine }) {
     <section className="guest-center">
       <button onClick={() => open('inbox')}>
         <Bell size={17} />
-        Mensagens {unread > 0 && <strong>{unread}</strong>}
+        Avisos {unread > 0 && <strong>{unread}</strong>}
       </button>
       <button onClick={() => open('options')}>
         <SlidersHorizontal size={16} />
         Preferências
       </button>
       {panel && (
-        <Modal title={inbox ? 'Mensagens' : 'Preferências de contato'} kind="guest-sheet" close={close}>
+        <Modal title={inbox ? 'Avisos' : 'Preferências de contato'} kind="guest-sheet" close={close}>
           {inbox ? (
             <>
               <div className="inbox-head">
@@ -163,7 +163,7 @@ export function GuestCenter({ messages, list, mine }) {
                 />
               </label>
               <small>
-                Inclui reservas, pagamentos, orientações e pesquisa de satisfação. Imóveis de exemplo não
+                Inclui reservas, pagamentos, orientações e pesquisas. Não inclui ofertas promocionais. Imóveis de exemplo não
                 enviam mensagens externas. O envio depende da ativação dos canais.
               </small>
               <button className="black-button" disabled={busy}>

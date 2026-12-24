@@ -1,3 +1,4 @@
+import PaymentNotices from './PaymentNotices';
 import React, { useState, useContext, useEffect, useCallback, createContext, useRef } from 'react';
 import { Heart, X } from 'lucide-react';
 export const Site = createContext(null);
@@ -20,7 +21,7 @@ export async function request(route, body) {
 export function Store({ children }) {
   const [data, setData] = useState(null),
     [error, setError] = useState('');
-  const [likes, setLikes] = useState(() => {
+  const [localLikes, setLikes] = useState(() => {
     try {
       const row = JSON.parse(localStorage.getItem('nostay-likes'));
       return Array.isArray(row) ? row : [];
@@ -37,6 +38,7 @@ export function Store({ children }) {
         setData(next);
         setError('');
       }
+      return next;
     } catch {
       if (seq.current === id) setError('Não foi possível consultar a disponibilidade.');
     }
@@ -50,18 +52,25 @@ export function Store({ children }) {
       clearInterval(t);
     };
   }, [refresh]);
-  function toggle(id) {
+  const likes=data?.user?data.likes:localLikes;
+  async function toggle(id) {
+    if(data?.user){
+      try{await request('favorites',{stayId:id,saved:!likes.includes(id)});await refresh();}
+      catch(e){setError(e.message)}
+      return;
+    }
     const next = likes.includes(id) ? likes.filter((x) => x !== id) : likes.concat(id);
     setLikes(next);
     localStorage.setItem('nostay-likes', JSON.stringify(next));
   }
   return (
-    <Site.Provider value={{ ...data, refresh, likes, toggle }}>
+    <Site.Provider value={{ ...data, refresh, likes, localLikes, toggle }}>
       {error && (
         <div role="alert" className="status-bar">
           {error} <button onClick={refresh}>Tentar novamente</button>
         </div>
       )}
+      {data?.user&&<PaymentNotices key={data.user.id} user={data.user} request={request}/>}
       {data ? children : !error && <p className="status-bar">Consultando estadias…</p>}
     </Site.Provider>
   );

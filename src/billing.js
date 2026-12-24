@@ -13,8 +13,9 @@ export const methods = { PIX: 'Pix', CREDIT_CARD: 'Cartão', CASH: 'Dinheiro', B
 export const environments = {
   demo: 'Simulação',
   manual: 'Registro manual',
-  live: 'Asaas',
-  sandbox: 'Asaas · testes',
+  internal: 'Pix Vemora Host',
+  live: 'Provedor externo',
+  sandbox: 'Provedor externo · testes',
   offline: 'Somente lançamentos manuais',
 };
 export const label = (m) =>

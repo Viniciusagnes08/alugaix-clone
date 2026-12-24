@@ -1,0 +1,11 @@
+.payment-notice{position:fixed;z-index:9999;right:18px;bottom:24px;background:#fff;box-shadow:0 12px 55px #0002;border:1px solid #ddd;border-left:5px solid #f8751c;border-radius:14px;width:min(390px,calc(100vw - 36px));display:flex;gap:12px;align-items:flex-start;padding:18px;color:#171818;font:15px/1.4 Barlow,sans-serif}
+.payment-notice[data-success=true]{border-left-color:#087548}
+.payment-notice[data-success=true]>svg,.payment-notice[data-success=true] strong{color:#087548}
+.payment-notice>svg{flex:none;color:#b94b00}
+.payment-notice>div{flex:1;overflow-wrap:anywhere}
+.payment-notice p{margin:4px 0}
+.payment-notice small{display:block;color:#606060;margin-bottom:8px}
+.payment-notice button,.payment-notice a{font:inherit;font-size:14px;font-weight:600;background:transparent;padding:0;border:0;text-decoration:underline;cursor:pointer;color:inherit}
+.payment-notice a{margin-right:12px}
+.payment-notice>button{padding:4px}
+@media(max-width:680px){.payment-notice{bottom:85px}}

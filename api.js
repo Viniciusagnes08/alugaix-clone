@@ -1,9 +1,11 @@
+import {installNotices,migrateNotices} from './payment-notices.js';
+import { googleLogin } from './google.js';
 import { automation, migrateAutomation } from './automation.js';
 import { externalRanges } from './availability.js';
 import { migrateCalendar } from './calendar-sync.js';
 import { finance, migrateFinance } from './finance.js';
-import { provider } from './asaas.js';
-import { installAdmin, migrate, record, tokenHash } from './admin.js';
+
+import { accountAccess, allowed, installAdmin, migrate, record, tokenHash } from './admin.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { DatabaseSync } from 'node:sqlite';
@@ -78,7 +80,7 @@ async function photo(buffer) {
     fail('Não foi possível processar a foto selecionada.');
   }
 }
-export function createApi(file, gateway = provider(), options = {}) {
+export function createApi(file, gateway = null, options = {}) {
   const db = new DatabaseSync(file);
   db.exec(
     'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;' +
@@ -113,7 +115,16 @@ export function createApi(file, gateway = provider(), options = {}) {
   };
   transaction(() => {
     migrate(db);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS favorites(user INTEGER REFERENCES users(id),stay INTEGER REFERENCES listings(id),PRIMARY KEY(user,stay));
+      CREATE TABLE IF NOT EXISTS threads(id TEXT PRIMARY KEY,stay INTEGER REFERENCES listings(id),guest INTEGER REFERENCES users(id),host INTEGER REFERENCES users(id),UNIQUE(stay,guest,host));
+      CREATE INDEX IF NOT EXISTS threads_guest ON threads(guest);
+      CREATE INDEX IF NOT EXISTS threads_host ON threads(host);
+      CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY,thread TEXT REFERENCES threads(id),sender INTEGER REFERENCES users(id),body TEXT,ts INTEGER,seen INTEGER DEFAULT 0);
+      CREATE INDEX IF NOT EXISTS chat_order ON chat_messages(thread,id);
+    `);
     migrateFinance(db);
+    migrateNotices(db);
     migrateAutomation(db);
     migrateCalendar(db);
     for (const s of stays) {
@@ -142,7 +153,7 @@ export function createApi(file, gateway = provider(), options = {}) {
   const api = express.Router();
   api.get('/calendar/:token.ics', (req, res) => automations.serve(req, res));
   const billing = finance({ db, transaction, fail, gateway });
-  api.post('/webhooks/asaas', express.json({ limit: '1mb' }), billing.webhook);
+  if(gateway?.webhook)api.post(gateway.webhook, express.json({ limit: '1mb' }), billing.webhook);
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (
@@ -155,9 +166,10 @@ export function createApi(file, gateway = provider(), options = {}) {
     req.token = digest(req.headers.cookie?.match(/(?:^|;\s*)nostay=([a-f0-9]{64})(?:;|$)/)?.[1] || '');
     req.account = db
       .prepare(
-        'SELECT id,name,email,admin FROM users JOIN sessions ON sessions.user=users.id WHERE disabled=0 AND token=? AND expires>?',
+        'SELECT id,name,email,admin,master,grants,marketMode FROM users JOIN sessions ON sessions.user=users.id WHERE disabled=0 AND token=? AND expires>?',
       )
       .get(req.token, Date.now());
+    req.account = accountAccess(req.account);
     next();
   });
   api.get('/photos/:id', (req, res) => {
@@ -173,7 +185,7 @@ export function createApi(file, gateway = provider(), options = {}) {
     const list = db
       .prepare('SELECT * FROM listings ORDER BY id')
       .all()
-      .map((row) => ({ ...asStay(row), paused: !!row.paused, mine: row.owner === user?.id }));
+      .map((row) => ({ ...asStay(row), canChat: !!row.owner, paused: !!row.paused, mine: row.owner === user?.id }));
     const blocks = user
       ? db
           .prepare(
@@ -182,12 +194,15 @@ export function createApi(file, gateway = provider(), options = {}) {
           .all(user.id, todayISO())
       : [];
     res.json({
-      payments: gateway?.mode || 'offline',
+      payments: billing.mode(),
       user: user || null,
       list,
       ranges: ranges(),
       mine,
       blocks,
+      likes:user?db.prepare('SELECT stay FROM favorites WHERE user=? ORDER BY rowid DESC').all(user.id).map(r=>r.stay):[],
+      unread:user?db.prepare(`SELECT count(CASE WHEN guest=? THEN 1 END) guest,count(CASE WHEN host=? THEN 1 END) host
+        FROM threads t JOIN chat_messages m ON t.id=m.thread WHERE (guest=? OR host=?) AND sender<>? AND seen=0`).get(...Array(5).fill(user.id)):{},
     });
   });
   const json = express.json({ limit: '16kb' });
@@ -242,6 +257,10 @@ export function createApi(file, gateway = provider(), options = {}) {
       !timingSafeEqual(hash, existing.hash)
     )
       fail('E-mail ou senha incorretos.', 401);
+    session(req, res, id);
+    res.json({ ok: true });
+  });
+  function session(req, res, id) {
     const token = randomBytes(32).toString('hex'),
       ttl = 7 * 86400000;
     db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(req.token, Date.now());
@@ -253,8 +272,16 @@ export function createApi(file, gateway = provider(), options = {}) {
         secure: req.secure || process.env.SECURE_COOKIE === '1',
         maxAge: ttl,
         path: '/',
-      })
-      .json({ ok: true });
+      });
+  }
+  googleLogin({
+    api, db, transaction, json, authLimit, fail, session,
+    clientId: options.googleClientId, keys: options.googleKeys,
+    async checkPassword(user, password) {
+      if (typeof password !== 'string' || password.length > 128) return false;
+      const hash = await derive(password, user.salt, 64, { N: 32768, r: 8, p: 3, maxmem: 67108864 });
+      return timingSafeEqual(hash, user.hash);
+    },
   });
   api.post('/logout', (req, res) => {
     db.prepare('DELETE FROM sessions WHERE token=?').run(req.token);
@@ -263,6 +290,65 @@ export function createApi(file, gateway = provider(), options = {}) {
   api.use((req, res, next) =>
     req.account ? next() : res.status(401).json({ error: 'Entre na sua conta para continuar.' }),
   );
+  installNotices(api,db,json);
+  api.use('/finance', (req, res, next) => {
+    if (!allowed(req.account,'financeiro')) req.account = { ...req.account, admin:0 };
+    next();
+  });
+  api.post('/favorites', json, (req,res)=>{
+    const {stayId,saved}=req.body||{};
+    if(!Number.isSafeInteger(stayId)||typeof saved!=='boolean'||!db.prepare('SELECT id FROM listings WHERE id=?').get(stayId)) fail('Imóvel inválido.');
+    db.prepare(saved?'INSERT OR IGNORE INTO favorites(user,stay) VALUES(?,?)':'DELETE FROM favorites WHERE user=? AND stay=?').run(req.account.id,stayId);
+    res.json({ok:true});
+  });
+  function thread(id,uid){
+    const row=typeof id==='string'&&db.prepare('SELECT * FROM threads WHERE id=? AND (guest=? OR host=?)').get(id,uid,uid);
+    if(!row) fail('Conversa indisponível.',404);
+    return row;
+  }
+  api.get('/chats',(req,res)=>{
+    const host=req.query.side==='host', uid=req.account.id;
+    const rows=db.prepare(`SELECT t.id,t.stay,u.name,substr(m.body,1,80) preview,m.ts,
+      (SELECT count(*) FROM chat_messages WHERE thread=t.id AND seen=0 AND sender<>?) unread
+      FROM threads t JOIN users u ON u.id=${host?'t.guest':'t.host'}
+      JOIN chat_messages m ON m.id=(SELECT max(id) FROM chat_messages WHERE thread=t.id)
+      WHERE ${host?'t.host':'t.guest'}=? ORDER BY m.id DESC`).all(uid,uid);
+    res.json({rows});
+  });
+  api.get('/chats/:id',(req,res)=>{
+    const uid=req.account.id,{id}=thread(req.params.id,uid);
+    const before=Number(req.query.before)||Number.MAX_SAFE_INTEGER;
+    const rows=db.prepare('SELECT id,body,ts,sender=? mine,seen FROM chat_messages WHERE thread=? AND id<? ORDER BY id DESC LIMIT 100').all(uid,id,before);
+    res.json({rows:rows.reverse()});
+  });
+  api.post('/chats/read',json,(req,res)=>{
+    const uid=req.account.id,{id}=thread(req.body?.id,uid);
+    if(!Number.isSafeInteger(req.body.last)) fail('Mensagem inválida.');
+    db.prepare('UPDATE chat_messages SET seen=1 WHERE thread=? AND sender<>? AND id<=?').run(id,uid,req.body.last);
+    res.json({ok:true});
+  });
+  api.post('/chats',rateLimit({windowMs:60000,limit:30,keyGenerator:req=>String(req.account.id),message:{error:'Aguarde um momento para enviar novamente.'}}),json,(req,res)=>{
+    const uid=req.account.id,{id,stayId,body}=req.body||{};
+    if(typeof body!=='string'||!body.trim()||body.length>2000) fail('Escreva uma mensagem de até 2.000 caracteres.');
+    let t;
+    if(id) t=thread(id,uid);
+    else {
+      const s=Number.isSafeInteger(stayId)&&db.prepare('SELECT owner,paused FROM listings WHERE id=?').get(stayId);
+      if(!s?.owner||s.owner===uid||(s.paused&&!db.prepare('SELECT 1 FROM bookings WHERE user=? AND stayId=?').get(uid,stayId))) fail('Anfitrião indisponível.',404);
+      t=db.prepare('SELECT * FROM threads WHERE guest=? AND stay=? AND host=?').get(uid,stayId,s.owner)
+        ||{id:randomUUID(),stay:stayId,guest:uid,host:s.owner};
+    }
+    if(!db.prepare('SELECT 1 FROM listings l JOIN users u ON u.id=? WHERE l.id=? AND l.owner=? AND u.disabled=0').get(uid===t.host?t.guest:t.host,t.stay,t.host)) fail('Contato indisponível.',404);
+    db.prepare('INSERT OR IGNORE INTO threads(id,stay,guest,host) VALUES(?,?,?,?)').run(t.id,t.stay,t.guest,t.host);
+    db.prepare('INSERT INTO chat_messages(thread,sender,body,ts) VALUES(?,?,?,?)').run(t.id,uid,body.trim(),Date.now());
+    res.json({id:t.id});
+  });
+  api.post('/market-mode', json, (req, res) => {
+    const mode = req.body?.mode;
+    if (!['traveler','host'].includes(mode)) fail('Escolha viajante ou anfitrião.');
+    db.prepare('UPDATE users SET marketMode=? WHERE id=? AND disabled=0').run(mode,req.account.id);
+    res.json({ok:true});
+  });
   api.get('/finance', billing.view);
   api.post(
     '/finance',
@@ -271,6 +357,10 @@ export function createApi(file, gateway = provider(), options = {}) {
     billing.act,
   );
   installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount });
+  api.use('/admin/automation', (req,res,next) => {
+    if (!allowed(req.account,'automacoes')) fail('Módulo sem acesso.',403);
+    next();
+  });
   const automations = automation({ api, db, transaction, fail, ...options });
   api.post(
     '/listings',
@@ -284,8 +374,10 @@ export function createApi(file, gateway = provider(), options = {}) {
       for (const src of req.body.photos) photos.push([randomUUID(), await photo(src)]);
       listing.photos = photos.map(([key]) => '/api/photos/' + key);
       listing.image = listing.photos[0];
+      if(gateway?.mode==='sandbox')listing.demo=true;
       const id = transaction(() => {
         for (const [key, data] of photos) db.prepare('INSERT INTO photos VALUES(?,?)').run(key, data);
+        db.prepare("UPDATE users SET marketMode='host',host=1 WHERE id=?").run(req.account.id);
         record(db, req.account.id, 'Imóvel cadastrado', listing.name);
         return db
           .prepare('INSERT INTO listings(owner,data) VALUES(?,?)')
@@ -301,7 +393,7 @@ export function createApi(file, gateway = provider(), options = {}) {
       const stay = asStay(
         db
           .prepare('SELECT * FROM listings WHERE id=? AND (owner=? OR ?=1)')
-          .get(id, req.account.id, req.account.admin),
+          .get(id, req.account.id, +allowed(req.account,'imoveis')),
       );
       if (!stay) fail('Imóvel não encontrado.', 404);
       if (!['block', 'release', 'rate', 'reset'].includes(mode)) fail('Ação desconhecida.');
@@ -397,5 +489,5 @@ export function createApi(file, gateway = provider(), options = {}) {
               : err.message,
     });
   });
-  return { api, run: automations.run, close: () => db.close() };
+  return { api, payHosts:billing.payHosts, run: automations.run, close: () => db.close() };
 }

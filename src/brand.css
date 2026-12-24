@@ -1,0 +1,71 @@
+@import '@fontsource/barlow/latin-700.css';
+@import '@fontsource/instrument-serif/latin-400-italic.css';
+
+.mode-chooser { max-width:860px; }
+.mode-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr)); gap:16px; margin-top:30px; }
+.mode-grid button { padding:26px; display:grid; align-content:start; gap:12px; text-align:left; background:white; border:1px solid #ddd; border-radius:16px; color:inherit; }
+.mode-grid button:is(:hover,:focus-visible) { background:#fff7ef; border-color:#cc5400; }
+.mode-grid strong { font:bold 26px Barlow,sans-serif; letter-spacing:-.035em; }
+.mode-grid span { color:#525252; font-size:15px; line-height:1.5; }
+.market-actions { display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin-top:24px; font-weight:600; font-size:15px; }
+.market-actions + .city-chips { margin-top:24px; }
+.menu-pop {
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+}
+.menu-pop a.admin-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 5px;
+  background: #171717;
+  color: white;
+  font-weight: 700;
+}
+.menu-pop a.admin-shortcut:is(:hover, :focus-visible) {
+  background: #333;
+  opacity: 1;
+}
+
+.site-header .logo,
+.foot-brand .logo,
+.ops a.wordmark,
+.home .hero h1,
+.ops .heading h1 {
+  font-family: Barlow, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+.site-header .logo,
+.foot-brand .logo,
+.ops a.wordmark {
+  white-space: nowrap;
+  font-size: 32px;
+  line-height: 1.25;
+}
+.ops .rail a.wordmark {
+  font-size: 26px;
+}
+:is(.logo, .wordmark, .home .hero h1, .ops .heading h1) i {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-size: 1.12em;
+  font-weight: 400;
+  letter-spacing: -0.025em;
+}
+@media (max-width: 1100px) {
+  .site-header .logo { font-size: 25px; }
+}
+@media (max-width: 760px) {
+  .site-header .logo { font-size: clamp(19px, 4.25vw, 25px); }
+}
+@media (max-width: 430px) {
+  .site-header .logo { font-size: 26px; }
+}
+@media (min-width: 761px) and (max-width: 910px) {
+  .site-header .header-inner {
+    grid-template-columns: 148px minmax(0, 1fr) 78px;
+    padding-inline: 14px;
+    gap: 8px;
+  }
+  .site-header .search-field { min-width: 0; }
+}

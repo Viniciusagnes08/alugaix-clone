@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useSite, request } from './Store';
 import { searchURL } from './booking';
 import { normalize } from './rules';
-import { CircleUserRound, Menu, Search } from 'lucide-react';
+import { CircleUserRound, LayoutDashboard, Menu, Search } from 'lucide-react';
 import BookingCalendar from './BookingCalendar';
 import { formatDate, readFilters } from './booking';
 
@@ -78,11 +78,8 @@ export default function EnhancedSearchBar({ path, navigate, Link }) {
     <>
       <header className="site-header">
         <div className="header-inner">
-          <Link to="/" navigate={navigate} className="logo" aria-label="Nó Stay, página inicial">
-            <span className="logo-mark">
-              N<span>◢</span>
-            </span>
-            ó<span className="logo-dot">.</span>stay
+          <Link to="/" navigate={navigate} className="logo" aria-label="Vemora Host, página inicial">
+            Vemora <i>Host</i>
           </Link>
           <button
             className="mobile-search-trigger"
@@ -271,6 +268,7 @@ export default function EnhancedSearchBar({ path, navigate, Link }) {
               <button
                 className="account-pill"
                 onClick={() => {
+                  if (!menu && user) void refresh();
                   setMenu(!menu);
                   setOpen('');
                 }}
@@ -293,14 +291,20 @@ export default function EnhancedSearchBar({ path, navigate, Link }) {
                       Entrar ou criar conta
                     </Link>
                   )}
+                  {user?.admin === 1 && !!user.modules?.length && (
+                    <Link className="admin-shortcut" to={'/admin?aba=' + (user.modules.includes('hoje') ? 'hoje' : user.modules[0])} navigate={navigate}>
+                      <LayoutDashboard size={17} aria-hidden="true" />
+                      Painel administrativo
+                    </Link>
+                  )}
                   {[
-                    ...(user?.admin ? [['admin', 'Painel administrativo']] : []),
                     ['buscar', 'Buscar estadias'],
+                    ...(user ? [['viajante','Painel do viajante']] : []),
                     ['favoritos', 'Favoritos'],
                     ['viagens', 'Minhas viagens'],
-                    ['assinatura', 'Moradia por assinatura'],
-                    ['proprietarios', 'Para proprietários'],
-                    ['anunciar', 'Meus imóveis'],
+                    ['proprietarios', 'Como anunciar'],
+                    ['anfitriao', user ? 'Painel do anfitrião' : 'Anunciar meu imóvel'],
+                    ...(user ? [['entrar?modo=escolher', 'Alternar entre viajar e anunciar']] : []),
                   ].map(([to, label]) => (
                     <Link key={to} to={'/' + to} navigate={navigate}>
                       {label}

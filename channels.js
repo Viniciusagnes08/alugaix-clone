@@ -1,3 +1,4 @@
+import {emailHtml} from './src/communication.js';
 import { createHmac } from 'node:crypto';
 const httpsUrl = (s) => {
   try {
@@ -19,9 +20,14 @@ export function channels(env = process.env, send = fetch) {
     NOSTAY_CRM_SECRET: secret,
   } = env;
   const base = (env.NOSTAY_PUBLIC_URL || '').replace(/\/$/, '');
+  const meta=env.VEMORA_WHATSAPP_PROVIDER==='meta';
+  const {META_PHONE_NUMBER_ID:sender,META_WHATSAPP_TOKEN:access,META_GRAPH_VERSION:version}=env;
+  let templates={};
+  try{templates=JSON.parse(env.VEMORA_META_TEMPLATES||'{}')||{}}catch{}
+  const templateFor=kind=>meta&&typeof templates[kind]==='string'&&/^[a-z0-9_]{1,128}$/.test(templates[kind])?templates[kind]:null;
   const ready = {
     email: !!(resend && from && httpsUrl(base)),
-    whatsapp: !!(
+    whatsapp: meta?!!(access&&/^\d+$/.test(sender)&&/^v\d+\.\d+$/.test(version)&&httpsUrl(base)&&Object.keys(templates).some(templateFor)):!!(
       /^AC[0-9a-f]{32}$/i.test(sid) &&
       token &&
       /^\+\d{8,15}$/.test(phone) &&
@@ -30,8 +36,11 @@ export function channels(env = process.env, send = fetch) {
     ),
     crm: !!(httpsUrl(crm) && secret?.length >= 32),
   };
+  const available=(channel,kind)=>!!ready[channel]&&(channel!=='whatsapp'||!meta||!!templateFor(kind));
   async function push(channel, id, content, to, detail) {
-    const link = base + '/viagens';
+    if(!live||!available(channel,detail.event))return {state:'preview',info:'Canal ou modelo não habilitado'};
+    const link = base + (content.path||'/viagens');
+    const settings=base+'/viajante?preferencias=1';
     let url,
       body,
       headers = {};
@@ -45,9 +54,17 @@ export function channels(env = process.env, send = fetch) {
       body = JSON.stringify({
         from,
         to: [to.email],
-        subject: 'Nó Stay · ' + content.title,
-        text: content.text + '\n\nMinhas viagens\n' + link,
+        subject: 'Vemora Host · ' + content.title,
+        html:emailHtml(content,link,settings),
+        text: content.text + '\n\nAbrir painel\n' + link+'\nPreferências de contato\n'+settings,
       });
+    } else if(channel==='whatsapp'&&meta){
+      url='https://graph.facebook.com/'+version+'/'+sender+'/messages';
+      headers={'Content-Type':'application/json',Authorization:'Bearer '+access};
+      body=JSON.stringify({messaging_product:'whatsapp',to:to.phone.slice(1),type:'template',template:{
+        name:templateFor(detail.event),language:{code:'pt_BR'},
+        components:[{type:'body',parameters:[content.title,content.text.replace(/\s+/g,' '),link].map(text=>({type:'text',text}))}]
+      }});
     } else if (channel === 'whatsapp') {
       url = 'https://api.twilio.com/2010-04-01/Accounts/' + sid + '/Messages.json';
       headers = {
@@ -88,12 +105,12 @@ export function channels(env = process.env, send = fetch) {
       }
       if (channel === 'crm') return { state: 'accepted', info: 'HTTP ' + res.status };
       const json = await res.json();
-      const remote = channel === 'email' ? json.id : json.sid;
+      const remote = channel === 'email' ? json.id : meta?json.messages?.[0]?.id:json.sid;
       if (!remote) return { state: 'check', info: 'Sem identificador de envio' };
       return { state: 'accepted', info: String(remote).slice(0, 100) };
     } catch {
       return { state: channel === 'whatsapp' ? 'check' : 'retry', info: 'Sem confirmação do provedor' };
     }
   }
-  return { ready, live, push };
+  return { ready, live, push, available, templateFor, meta };
 }

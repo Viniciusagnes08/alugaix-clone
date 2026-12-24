@@ -1,0 +1,19 @@
+.vt.container{padding-block:42px 80px;min-height:75vh}
+.vt .trip-actions,.vt-bill{display:flex;align-items:center;flex-wrap:wrap;gap:15px}
+.vt-bill{padding:22px 0;border-bottom:1px solid #ddd;justify-content:space-between}
+.vt-bill p{margin:6px 0 0;color:#656565}
+.vt .trips-list{margin-top:18px;max-width:none}
+.vt .trips-list:empty{display:none}
+.vt-chat{display:grid;grid-template-columns:minmax(230px,30%) minmax(0,1fr);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.vt-chat>div{padding:18px;min-width:0;overflow-wrap:anywhere}
+.vt-chat>div:first-child{background:#f8f8f6;max-height:620px;overflow:auto}
+.vt-chat>div:first-child button{display:block;width:100%;text-align:left;margin-bottom:8px}
+.vt-chat button[aria-pressed=true]{border-color:#ed741e;background:#fff5ec}
+.vt-chat span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:400}
+.vt-history{height:clamp(245px,45vh,460px);overflow:auto;margin:16px 0}
+.vt-history p{background:#f5f5f3;width:fit-content;max-width:86%;white-space:pre-wrap;padding:12px 16px;border-radius:16px 16px 16px 3px}
+.vt-history p[data-mine=true]{margin-left:auto;background:#fff0e4;border-radius:16px 16px 3px}
+.vt-history small{font-size:11px;margin-top:6px}
+.vt-chat form{display:flex;gap:10px;align-items:center}
+.vt-chat textarea{flex:1;resize:vertical}
+@media(max-width:720px){.vt-chat{grid-template-columns:100%}.vt-chat>div:first-child{max-height:160px}.vt-chat>div{padding:12px}.vt-chat textarea{font-size:16px}.vt.container{padding-top:24px}}
