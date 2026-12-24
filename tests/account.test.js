@@ -162,7 +162,7 @@ test('limites de reserva e prazo para pagar', async (t) => {
   const guest = client();
   await guest('register', { name: 'Hóspede', email: 'h@example.test', password: 'senha-forte-123' }, 200);
   const state = await guest('state');
-  assert.deepEqual(state.rules, { maxNights: 20, maxOpen: 2, verify: false });
+  assert.deepEqual(state.rules, { maxNights: 20, maxOpen: 2, verify: false, mfa: false });
   const stay = state.list.find((s) => s.id === 1);
   const book = (offset, nights, status) => {
     const start = addDays(todayISO(), offset),

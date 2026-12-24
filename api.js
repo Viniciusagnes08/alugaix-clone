@@ -230,7 +230,7 @@ export function createApi(file, gateway = null, options = {}) {
     res.json({
       payments: billing.mode(),
       user: user ? { ...user, verified: verifiedEmail(user) } : null,
-      rules: { maxNights: limits.nights, maxOpen: limits.open, verify: !!accountMailConfig(env) },
+      rules: { maxNights: limits.nights, maxOpen: limits.open, verify: !!accountMailConfig(env), mfa: !!mfaKey(env) },
       list,
       ranges: ranges(),
       mine,
