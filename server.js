@@ -10,6 +10,14 @@ const base = resolve(
 mkdirSync(base, { recursive: true, mode: 0o700 });
 const app = express();
 app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 const { api, run } = createApi(resolve(base, 'stay.sqlite'));
 app.use('/api', api);
 const dev = process.argv.includes('--dev');
@@ -33,7 +41,18 @@ if (dev) {
 }
 app.listen(port, host, () => {
   console.log('Nó Stay em http://' + host + ':' + port);
-  const tick = () => run().catch(() => console.error('Falha no ciclo de automações. Confira o painel.'));
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await run();
+    } catch {
+      console.error('Falha no ciclo de automações. Confira o painel.');
+    } finally {
+      running = false;
+    }
+  };
   tick();
   setInterval(tick, 60000).unref();
 });
