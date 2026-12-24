@@ -32,8 +32,8 @@ async function setup(t, gateway = null, demo = true) {
   const clients = [1, 2, 3].map((id) => {
     const token = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
     db.prepare(
-      "INSERT INTO users(id,email,name,salt,hash,admin) VALUES(?,?,?,'test',randomblob(64),?)",
-    ).run(id, id + '@example.test', 'Nome ' + id, +(id === 1));
+      "INSERT INTO users(id,email,name,salt,hash,admin,master) VALUES(?,?,?,'test',randomblob(64),?,?)",
+    ).run(id, id + '@example.test', 'Nome ' + id, +(id === 1), +(id === 1));
     db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(
       createHash('sha256').update(token).digest('hex'),
       id,

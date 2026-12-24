@@ -261,3 +261,8 @@
 .pay-sheet .pay label {
   min-width: 0;
 }
+
+.pay-sheet .pay form input[type=checkbox],.desk-pay .controls input[type=checkbox]{width:18px;height:18px;accent-color:#105c4c}
+.pay-sheet .pay label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px}
+.pay-sheet .pay .pixarea img{width:100%;max-width:280px;height:auto}
+.pay-sheet .pay .payitem small,.desk-pay .box button{overflow-wrap:anywhere}

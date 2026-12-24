@@ -1,9 +1,9 @@
-import { OwnerStatement } from './Payments';
+import { GoogleLogin } from './GoogleLogin';
 import React, { useState, useEffect, useRef } from 'react';
 import { useSite, request } from './Store';
 import { amenities, addDays, todayISO } from './rules';
 import { money } from './data';
-import { MapPin, ImagePlus, ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
+import { Compass, House, MapPin, ImagePlus, ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
 import L from 'leaflet';
 export const loginFor = (path) => '/entrar?voltar=' + encodeURIComponent(path);
 export function Login({ navigate, path }) {
@@ -25,7 +25,23 @@ export function Login({ navigate, path }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const back = new URLSearchParams(path.split('?')[1]).get('voltar');
-  const next = /^\/(imovel\/\d+|anunciar|viagens|buscar|admin)(\?|$)/.test(back) ? back : '/viagens';
+  const next = /^\/(imovel\/\d+|anunciar|viajante|viagens|buscar|admin)(\?|$)/.test(back) ? back : '/viagens';
+  async function finish() {
+    const updated = await refresh();
+    const mode = updated?.user?.marketMode;
+    if (mode || updated?.user?.admin || invited)
+      navigate(back ? next : mode === 'host' ? '/anfitriao' : '/viajante');
+  }
+  async function choose(mode) {
+    setBusy(true);
+    setError('');
+    try {
+      await request('market-mode', {mode});
+      await refresh();
+      navigate(mode === 'host' ? '/anfitriao' : back && next !== '/anunciar' ? next : '/viajante');
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
@@ -35,8 +51,7 @@ export function Login({ navigate, path }) {
         invited ? 'accept' : join ? 'register' : 'login',
         Object.fromEntries(new FormData(e.currentTarget)),
       );
-      await refresh();
-      navigate(next);
+      await finish();
     } catch (e) {
       setError(e.message);
     } finally {
@@ -66,6 +81,25 @@ export function Login({ navigate, path }) {
       <button className="plain" onClick={() => {setRecovery('');setError('');setNotice('');}}>Voltar para entrar</button>
     </div></main>
   );
+  if (user && (!user.marketMode || path.includes('modo=escolher')))
+    return (
+      <main className="container simple-page mode-chooser">
+        <span className="eyebrow">Vemora Host</span>
+        <h1>Como você quer começar?</h1>
+        <p className="intro">Você pode mudar de modo pelo menu do perfil usando a mesma conta.</p>
+        <div className="mode-grid">
+          <button disabled={busy} onClick={()=>choose('traveler')}>
+            <Compass aria-hidden="true"/><strong>Quero viajar</strong>
+            <span>{back?.startsWith('/imovel/') ? 'Voltar ao imóvel e revisar as datas da reserva.' : 'Buscar imóveis por temporada e acompanhar minhas viagens.'}</span>
+          </button>
+          <button disabled={busy} onClick={()=>choose('host')}>
+            <House aria-hidden="true"/><strong>Quero anunciar</strong>
+            <span>Publicar meu imóvel, definir o preço da diária e organizar meu calendário.</span>
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </main>
+    );
   if (user)
     return (
       <main className="container simple-page">
@@ -83,8 +117,9 @@ export function Login({ navigate, path }) {
         <p>
           {back?.startsWith('/imovel/')
             ? 'Suas datas estão guardadas. Entre para revisar a reserva.'
-            : 'Acompanhe suas viagens e cadastre seus imóveis.'}
+            : 'Entre para reservar por temporada ou anunciar seu imóvel.'}
         </p>
+        {!invited && <GoogleLogin done={finish} />}
         <form onSubmit={submit}>
           {invited && (
             <label>
@@ -285,21 +320,17 @@ export function Listing({ navigate }) {
         lng: point[1],
       });
       await refresh();
-      navigate('/imovel/' + id);
+      navigate('/anfitriao?aba=imoveis&imovel=' + id);
     } catch (err) {
       setError(err.message);
     } finally {
       setBusy(false);
     }
   }
-  const mine = list.filter((s) => s.mine);
   return (
     <main className="editor container">
-      <h1>Meus imóveis</h1>
-      <OwnerStatement />
-      {mine.map((s) => (
-        <Schedule key={s.id} stay={s} />
-      ))}
+      <a href="/anfitriao?aba=imoveis">← Painel do anfitrião</a>
+      <h1>Novo anúncio</h1>
       <form onSubmit={submit}>
         <h2>Cadastrar imóvel</h2>
         <label>

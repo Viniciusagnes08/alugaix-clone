@@ -201,6 +201,10 @@ export default function Detail({ id, path, navigate }) {
       <div className="detail-head">
         <div>
           <h1>{stay.name}</h1>
+          {stay.canChat&&!stay.mine&&<button className="plain" onClick={()=>{
+            const chat='/viajante?aba=mensagens&imovel='+stay.id;
+            navigate(user?chat:loginFor(chat));
+          }}>Falar com o anfitrião</button>}
           <div className="detail-meta">
             {stay.area}, {stay.city}{' '}
             {stay.reviews
@@ -308,7 +312,7 @@ export default function Detail({ id, path, navigate }) {
           <small>
             {stay.demo
               ? 'Anúncio de exemplo. A reserva só vale neste sistema.'
-              : 'Confirme para garantir as datas no Nó Stay.'}{' '}
+              : 'Confirme para garantir as datas na Vemora Host.'}{' '}
             Pagamento separado da confirmação.
           </small>
         </aside>
@@ -390,7 +394,7 @@ export default function Detail({ id, path, navigate }) {
           <Total stay={stay} price={price} />
           <p>
             {stay.demo ? 'Imóvel fictício. A confirmação bloqueia as datas apenas neste sistema. ' : ''}A
-            confirmação não debita nenhum valor. Consulte Pagamentos em Minhas viagens. Você pode
+            confirmação não debita nenhum valor. Quando disponível, pague por Pix na próxima etapa. A confirmação depende da conferência do extrato. Você pode
             cancelar em Minhas viagens até o dia da entrada.
           </p>
           {(error || !valid) && (

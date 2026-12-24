@@ -1,23 +1,43 @@
 import { GuestCenter, TripExtras, useMessages } from './GuestCenter';
-import { GuestBill, useFinance } from './Payments';
+import {LayoutDashboard,CalendarCheck,Compass,Wallet,Heart,MessageCircle,Search} from 'lucide-react';
+import Chat from './Chat';
+import './host.css';
+import { cash, GuestBill, useFinance } from './Payments';
 import React, { useState } from 'react';
 import { useSite, request, Modal } from './Store';
 import { readRequests, removeRequest, nightsBetween, todayISO } from './booking';
 import { money } from './data';
 const full = (s) => new Date(s + 'T12:00:00').toLocaleDateString('pt-BR');
-export default function Trips({ path, navigate, upcoming = false }) {
-  const { user, mine, refresh, list } = useSite();
+const tabs=[
+  ['inicio','Visão geral',LayoutDashboard],['reservas','Reservas',CalendarCheck],['viagens','Viagens',Compass],
+  ['pagamentos','Pagamentos',Wallet],['favoritos','Favoritos',Heart],['mensagens','Mensagens',MessageCircle]
+];
+export default function Trips({ path, navigate, upcoming = false, Card }) {
+  const { user, mine, refresh, list, likes, localLikes, unread, toggle } = useSite();
   const [sim, setSim] = useState(readRequests),
     [selected, setSelected] = useState(null),
     [error, setError] = useState('');
   const { data: finance, error: financeError, load } = useFinance(false, mine);
   const messages = useMessages(false, user ? mine : null);
   const created = new URLSearchParams(path.split('?')[1]).get('nova');
-  const rows = upcoming
-    ? mine
-        .filter((r) => !r.cancelled && !r.departure && r.end >= todayISO())
-        .sort((a, b) => a.start.localeCompare(b.start))
-    : [...mine, ...sim.map((row) => ({ ...row, local: true }))];
+  const section=path.split('?')[0];
+  const requested=new URLSearchParams(path.split('?')[1]).get('aba');
+  const tab=!user||created?'reservas':section==='/favoritos'?'favoritos':upcoming||section==='/viagens'?'viagens':
+    tabs.find(([k])=>k===requested)?.[0]||'inicio';
+  const [filter,choose]=useState(created&&sim.some(r=>r.id===created)?'local':'');
+  const go=k=>navigate('/viajante?aba='+k);
+  const today=todayISO();
+  const active=r=>!r.cancelled&&!r.departure&&r.end>=today;
+  const next=mine.filter(active).sort((a,b)=>a.start.localeCompare(b.start));
+  const past=mine.filter(r=>!r.cancelled&&!active(r)).sort((a,b)=>b.end.localeCompare(a.end));
+  const local=sim.map(r=>({...r,local:true}));
+  const rows=!user?local:tab==='inicio'?next.slice(0,1):tab==='viagens'?(filter==='past'?past:next):
+    tab==='reservas'?({active:next,past,cancelled:mine.filter(r=>r.cancelled),local}[filter]||mine):[];
+  const accounts=(finance?.accounts||[]).filter(a=>mine.some(r=>r.id===a.id));
+  const example=a=>['demo','sandbox'].includes(a.mode)||list.find(s=>s.id===mine.find(r=>r.id===a.id)?.stayId)?.demo;
+  const sum=k=>finance?cash(accounts.filter(a=>!example(a)).reduce((n,a)=>n+a[k],0)):'—';
+  const summary=tab==='inicio'?[['Viagens atuais e próximas',next.length],['Saldo a pagar',sum('due')],['Imóveis favoritos',likes.length],['Mensagens não lidas',unread?.guest||0]]:
+    [['Pagamentos feitos',sum('received')],['Em compensação',sum('confirmed')],['Saldo a pagar',sum('due')],['Estornado',sum('refunded')]];
   async function cancel() {
     try {
       if (selected.local) {
@@ -28,26 +48,59 @@ export default function Trips({ path, navigate, upcoming = false }) {
         await refresh();
       }
       setSelected(null);
-      navigate('/viagens');
+      navigate('/viajante?aba=reservas');
     } catch (e) {
       setError(e.message);
     }
   }
   return (
-    <main className="container simple-page trips-page">
-      <h1>{upcoming ? 'Área do hóspede' : 'Minhas viagens'}</h1>
-      {user && !upcoming && <GuestCenter messages={messages} list={list} mine={mine} />}
-      {upcoming && (
-        <p>
-          Estadias atuais e próximas · <a href="/viagens">Ver histórico e simulações</a>
-        </p>
-      )}
+    <main className="container vt trips-page">
+      {user?<div className="vh">
+        <div className="vh-line">
+          <div><small className="vh-kicker">ÁREA DO VIAJANTE</small><h1>Painel do <i>viajante</i></h1></div>
+          <button className="vh-dark" onClick={()=>navigate('/buscar')}><Search size={16}/>Buscar estadias</button>
+        </div>
+        <nav aria-label="Painel do viajante">{tabs.map(([key,label,Icon])=>
+          <button key={key} aria-current={tab===key?'page':undefined} onClick={()=>go(key)}><Icon size={17}/>{label}
+            {key==='mensagens'&&!!unread?.guest&&' ('+unread.guest+')'}</button>)}</nav>
+        <div className="vh-line">
+          <h2>{tab==='inicio'?'Olá, '+user.name.split(' ')[0]:tabs.find(([k])=>k===tab)[1]}</h2>
+          {tab==='reservas'&&<select aria-label="Filtrar reservas" value={filter} onChange={e=>choose(e.target.value)}>
+            <option value="">Todas as reservas</option><option value="active">Atuais e futuras</option>
+            <option value="past">Concluídas</option><option value="cancelled">Canceladas</option>
+            {!!sim.length&&<option value="local">Simulações deste navegador</option>}</select>}
+          {tab==='viagens'&&<div className="vh-tools">
+            <button className={!filter?'vh-dark':''} onClick={()=>choose('')}>Atuais e próximas</button>
+            <button className={filter?'vh-dark':''} onClick={()=>choose('past')}>Anteriores</button></div>}
+        </div>
+        {['inicio','pagamentos'].includes(tab)&&<div className="vh-stats">{summary.map(([label,value])=>
+          <div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>}
+        {tab==='mensagens'&&<Chat path={path} navigate={navigate}/>}
+        {tab==='pagamentos'&&<p className="vh-muted">Os totais excluem simulações e imóveis de exemplo.</p>}
+      </div>:<h1>Minhas viagens</h1>}
+      {user&&['inicio','viagens'].includes(tab)&&<GuestCenter messages={messages} list={list} mine={mine} />}
+      {tab==='inicio'&&next.length>0&&<div className="vh-line"><h2>{next[0].start<=today?'Sua estadia':'Próxima viagem'}</h2>
+        <button className="plain" onClick={()=>go('viagens')}>Ver viagens →</button></div>}
+      {tab==='favoritos'&&list.some(s=>localLikes.includes(s.id)&&!likes.includes(s.id))&&
+        <details className="vh"><summary>Favoritos salvos somente neste navegador</summary>
+          {list.filter(s=>localLikes.includes(s.id)&&!likes.includes(s.id)).map(s=>
+            <div key={s.id} className="vh-line">{s.name}<button onClick={()=>toggle(s.id)}>Salvar na minha conta</button></div>)}
+        </details>}
+      {tab==='favoritos'&&<div className="cards-grid">{list.filter(s=>likes.includes(s.id)).map(stay=>
+        <Card key={stay.id} stay={stay} navigate={navigate}/>)}</div>}
+      {tab==='pagamentos'&&accounts.map(a=>{
+        const r=mine.find(r=>r.id===a.id),stay=list.find(s=>s.id===r.stayId);
+        return stay&&<article key={a.id} className="vt-bill">
+          <div><strong>{stay.name}{example(a)?' · Simulação':''}</strong><p>{full(r.start)} a {full(r.end)} · {cash(a.total)}</p></div>
+          <GuestBill account={a} stay={stay} load={load}/>
+        </article>
+      })}
       {!user && <a href="/entrar?voltar=/viagens">Entre para ver suas reservas</a>}
       {created && rows.some((r) => r.id === created && !r.cancelled) && (
         <p className="trip-success" role="status">
           {sim.some((r) => r.id === created)
             ? 'Simulação salva neste navegador.'
-            : 'Reserva confirmada no Nó Stay. Nenhuma cobrança realizada.'}
+            : 'Reserva confirmada na Vemora Host. Nenhuma cobrança realizada.'}
         </p>
       )}
       {financeError && <button onClick={load}>Recarregar pagamentos</button>}
@@ -65,9 +118,9 @@ export default function Trips({ path, navigate, upcoming = false }) {
                     ? 'Simulação neste navegador'
                     : r.cancelled
                       ? 'Cancelada'
-                      : r.departure || r.end <= todayISO()
+                      : r.departure || r.end < todayISO()
                         ? 'Concluída'
-                        : 'Confirmada'}
+                        : r.start<=today?'Em viagem':'Confirmada'}
                   {stay.demo ? ' · Imóvel de exemplo' : ''}
                 </span>
                 <h2>{stay.name}</h2>
@@ -75,7 +128,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
                   {full(r.start)} a {full(r.end)} · {nights} noite{nights > 1 ? 's' : ''} · {r.guests}{' '}
                   hóspede{r.guests > 1 ? 's' : ''}
                 </p>
-                {upcoming && (
+                {(upcoming||tab==='viagens'||tab==='inicio') && (
                   <p>
                     Entrada às 15h · Saída até as 10h
                     <br />
@@ -85,6 +138,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
                 <strong>{money(r.total ?? stay.price * nights)}</strong>
                 {!r.local && (
                   <GuestBill
+                    checkout={created===r.id}
                     account={finance?.accounts.find((a) => a.id === r.id)}
                     stay={stay}
                     load={load}
@@ -92,6 +146,7 @@ export default function Trips({ path, navigate, upcoming = false }) {
                 )}
                 {!r.local && <TripExtras booking={r.id} messages={messages} />}
                 <div className="trip-actions">
+                  {user&&!r.local&&stay.canChat&&!stay.mine&&<button onClick={()=>navigate('/viajante?aba=mensagens&imovel='+stay.id)}>Falar com o anfitrião</button>}
                   <button
                     onClick={() =>
                       navigate(
@@ -121,9 +176,9 @@ export default function Trips({ path, navigate, upcoming = false }) {
           );
         })}
       </div>
-      {!rows.length && (
+      {!rows.length && tab!=='mensagens' && (tab!=='favoritos'||!likes.length) && (tab!=='pagamentos'||(finance&&!accounts.length)) && (
         <div className="empty-state">
-          <h2>Planeje a próxima viagem</h2>
+          <h2>{tab==='favoritos'?'Salve seus imóveis favoritos pelo coração':tab==='pagamentos'?'Nenhum pagamento para acompanhar':filter?'Nenhuma reserva neste filtro':'Planeje a próxima viagem'}</h2>
           <a className="black-button" href="/buscar">
             Buscar estadias
           </a>

@@ -1,9 +1,12 @@
 import { Automation } from './Automation';
-import { Workflow } from 'lucide-react';
+import Today from './Today';
+import { ClipboardList, Workflow } from 'lucide-react';
 import { CashDesk } from './CashDesk';
 import { Banknote } from 'lucide-react';
 import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
 import {
+  KeyRound,
+  ShieldCheck,
   LayoutDashboard,
   CalendarRange,
   Building2,
@@ -29,11 +32,12 @@ import { loginFor, Schedule } from './Account';
 import { todayISO, addDays, nightsBetween, normalize } from './rules';
 import { metrics, br } from './reports';
 import { Overview, Calendar, Finance, Reports } from './Insights';
-import { People, Properties, Reservations, Activity, Editor } from './Management';
+import { Profiles, UserDirectory, People, Properties, Reservations, Activity, Editor } from './Management';
 import './admin.css';
 
 const pages = [
   ['inicio', 'Visão geral', LayoutDashboard, Overview],
+  ['hoje', 'Operação de hoje', ClipboardList, Today],
   ['reservas', 'Reservas', CalendarCheck2, Reservations],
   ['ocupacao', 'Ocupação', CalendarRange, Calendar],
   ['imoveis', 'Imóveis', Building2, Properties],
@@ -43,8 +47,11 @@ const pages = [
   ['financeiro', 'Financeiro', Banknote, CashDesk],
   ['relatorios', 'Relatórios', ChartNoAxesCombined, Reports],
   ['automacoes', 'Automações', Workflow, Automation],
+  ['usuarios', 'Usuários', ShieldCheck, UserDirectory],
+  ['perfis', 'Perfis de acesso', KeyRound, Profiles],
   ['atividade', 'Atividade', History, Activity],
 ];
+export const moduleOptions = pages.filter(([k])=>k!=='perfis').map(([key,label]) => [key,label]);
 const Context = createContext(null);
 export const useAdmin = () => useContext(Context);
 const date = new Date(todayISO() + 'T12:00:00Z');
@@ -73,7 +80,7 @@ function Gate({ user, refresh, navigate, path }) {
     <main className="ops gate">
       <div className="gatebox">
         <a href="/" className="wordmark">
-          Nó.stay
+          Vemora <i>Host</i>
         </a>
         <LockKeyhole size={30} />
         <h1>Área administrativa</h1>
@@ -119,6 +126,8 @@ function Gate({ user, refresh, navigate, path }) {
 }
 export default function Admin({ path, navigate }) {
   const site = useSite();
+  if (site.user?.admin && !site.user.modules?.length)
+    return <main className="container simple-page">Nenhum módulo liberado. Consulte o administrador master. <a href="/">Voltar ao site</a></main>;
   return site.user?.admin ? (
     <Dashboard key={site.user.id} path={path} site={site} navigate={navigate} />
   ) : (
@@ -139,7 +148,9 @@ function Dashboard({ site, path, navigate }) {
     [stage, setStage] = useState('');
   const seq = useRef(0);
   const tab = new URLSearchParams(path.split('?')[1]).get('aba');
-  const [page, title, , Page] = pages.find((x) => x[0] === tab) || pages[0];
+  const can = key => key === 'perfis' ? !!site.user.master : site.user.modules.includes(key);
+  const visible = pages.filter(([k]) => can(k));
+  const [page, title, , Page] = visible.find(([k]) => k === tab) || visible[0];
   const timed = ['inicio', 'reservas', 'ocupacao', 'faturamento', 'financeiro', 'relatorios'].includes(
     page,
   );
@@ -147,7 +158,7 @@ function Dashboard({ site, path, navigate }) {
     const id = ++seq.current;
     setLoading(true);
     try {
-      const res = await request('admin');
+      const res = await request('admin?module=' + page);
       if (id === seq.current) {
         setData(res);
         setScope((s) => s || (res.listings.some((s) => !s.demo) ? 'reais' : 'exemplos'));
@@ -172,14 +183,14 @@ function Dashboard({ site, path, navigate }) {
     const t = setInterval(() => {
       if (!document.hidden) load();
     }, 60000);
-    return () => clearInterval(t);
-  }, []);
+    return () => { clearInterval(t); seq.current++; };
+  }, [page]);
   useEffect(() => {
     search('');
     setStage('');
     setShow(false);
     open(null);
-    document.title = title + ' · Nó Stay';
+    document.title = title + ' · Vemora Host';
   }, [page]);
   useEffect(() => {
     if (notice) {
@@ -188,6 +199,7 @@ function Dashboard({ site, path, navigate }) {
     }
   }, [notice]);
   const go = (k) => {
+    if (!can(k)) return setNotice('Módulo sem acesso');
     setShow(false);
     navigate('/admin?aba=' + k);
   };
@@ -224,6 +236,7 @@ function Dashboard({ site, path, navigate }) {
   const report = timed && valid ? metrics(selected, bookings, start, last) : null;
   const match = (...values) => normalize(values.join(' ')).includes(normalize(query));
   const actions = {
+    usuarios: ['Convidar usuário', () => open({ type: 'invite' })],
     hospedes: ['Novo hóspede', () => open({ type: 'invite' })],
     proprietarios: ['Novo proprietário', () => open({ type: 'invite' })],
     reservas: ['Nova reserva', () => open({ type: 'booking' })],
@@ -235,6 +248,7 @@ function Dashboard({ site, path, navigate }) {
     users,
     stays,
     period,
+    selected,
     report,
     site,
     query,
@@ -243,7 +257,14 @@ function Dashboard({ site, path, navigate }) {
     setStage,
     match,
     go,
-    open,
+    can,
+    open: item => {
+      const needs = { booking:'reservas',cancel:'reservas',listing:'imoveis',schedule:'imoveis' };
+      if (item && ((needs[item.type] && !can(needs[item.type])) ||
+          (item.type === 'detail' && !can('hoje') && !can('reservas'))))
+        return setNotice('Módulo sem acesso');
+      open(item);
+    },
     refresh,
     setNotice,
     scope,
@@ -268,16 +289,17 @@ function Dashboard({ site, path, navigate }) {
         <aside className="rail">
           <div className="brandline">
             <a className="wordmark" href="/">
-              Nó.stay
+              Vemora <i>Host</i>
             </a>
             <button className="compact" onClick={() => setShow(false)} aria-label="Fechar menu">
               <X />
             </button>
           </div>
           <nav>
-            {pages.map(([k, label, Icon], i) => (
+            {visible.map(([k, label, Icon], i) => (
               <React.Fragment key={k}>
-                {[0, 6].includes(i) && <div className="group-name">{i ? 'Análise' : 'Operação'}</div>}
+                {k === 'usuarios' && <div className="group-name">Administração</div>}
+                {['inicio', 'faturamento'].includes(k) && <div className="group-name">{i ? 'Análise' : 'Operação'}</div>}
                 <button aria-current={page === k ? 'page' : undefined} onClick={() => go(k)}>
                   <Icon size={18} />
                   {label}
@@ -293,7 +315,7 @@ function Dashboard({ site, path, navigate }) {
               <span className="avatar">{site.user.name[0]}</span>
               <span>
                 <b>{site.user.name}</b>
-                <small>Administrador</small>
+                <small>{site.user.master ? 'Administrador master' : 'Administrador'}</small>
               </span>
               <button
                 aria-label="Sair da conta"
@@ -317,7 +339,7 @@ function Dashboard({ site, path, navigate }) {
             <button className="compact" onClick={() => setShow(true)} aria-label="Abrir menu">
               <Menu />
             </button>
-            <h1>{title}</h1>
+            <h1>{page === 'hoje' ? <>Operação <i>de hoje</i></> : title}</h1>
             <button className="reload" aria-label="Atualizar dados" disabled={loading} onClick={refresh}>
               <RotateCw size={16} />
             </button>
@@ -328,9 +350,16 @@ function Dashboard({ site, path, navigate }) {
               </button>
             )}
           </header>
-          {timed && (
+          {(timed || page === 'hoje') && (
             <>
               <section className="rangebar">
+                {page === 'hoje' ? (
+                  <strong className="today-date">
+                    {new Date(todayISO() + 'T12:00:00').toLocaleDateString('pt-BR', {
+                      weekday: 'long', day: 'numeric', month: 'long',
+                    })}
+                  </strong>
+                ) : <>
                 <div className="interval">
                   <button disabled={!valid} onClick={() => step(-1)} aria-label="Período anterior">
                     <ChevronLeft size={16} />
@@ -353,6 +382,7 @@ function Dashboard({ site, path, navigate }) {
                   </button>
                 </div>
                 <button onClick={() => setPeriod(month())}>Este mês</button>
+                </>}
                 <select
                   aria-label="Origem"
                   value={scope}
@@ -378,16 +408,16 @@ function Dashboard({ site, path, navigate }) {
                   ))}
                 </select>
               </section>
-              {scope !== 'reais' && (
+              {scope !== 'reais' && page !== 'hoje' && (
                 <p className="hint">
                   {scope === 'exemplos' ? 'Somente imóveis de exemplo.' : 'Inclui imóveis de exemplo.'}{' '}
                   Os exemplos servem para simulação.
                 </p>
               )}
-              <div className="print-only">
+              {timed && <div className="print-only">
                 {br(start)} a {br(last)} · {scope} ·{' '}
-                {property ? stays[property].name : 'Todos os imóveis'}
-              </div>
+                {property ? stays[property]?.name : 'Todos os imóveis'}
+              </div>}
             </>
           )}
           {timed && !valid ? <p role="alert">Escolha um intervalo válido de até 366 dias.</p> : <Page />}

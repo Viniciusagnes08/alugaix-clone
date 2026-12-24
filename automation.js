@@ -1,6 +1,8 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
-import { record } from './admin.js';
+import {additional,targets,roles,routes,installDelivery,planDelivery,renderDelivery} from './payment-delivery.js';
+import { methods } from './src/billing.js';
+import { allowed, record } from './admin.js';
 import { summarize } from './src/billing.js';
 import { todayISO, addDays } from './src/rules.js';
 import { money } from './src/data.js';
@@ -9,6 +11,7 @@ import { channels } from './channels.js';
 import { calendars } from './calendar-sync.js';
 
 const rules = {
+  ...additional,
   confirmed: [
     'Reserva confirmada',
     'Sua estadia em {imovel} foi confirmada para {entrada} a {saida}. Total de {total}.',
@@ -81,6 +84,7 @@ export function migrateAutomation(db) {
  CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY,booking TEXT NOT NULL REFERENCES bookings,recipient INTEGER REFERENCES users,rev INTEGER NOT NULL,kind TEXT NOT NULL,channel TEXT NOT NULL,source TEXT NOT NULL DEFAULT '',scheduled INTEGER NOT NULL,due INTEGER NOT NULL,state TEXT NOT NULL,attempts INTEGER DEFAULT 0,info TEXT,body TEXT,updated INTEGER NOT NULL,seen INTEGER DEFAULT 0,live INTEGER NOT NULL, UNIQUE(booking,rev,kind,channel,source));
  CREATE INDEX IF NOT EXISTS outboxDue ON outbox(state,due);
  CREATE INDEX IF NOT EXISTS outboxRecipient ON outbox(recipient,state);`);
+  installDelivery(db);
   const add = db.prepare('INSERT OR IGNORE INTO routines(kind,body,days) VALUES(?,?,?)');
   for (const [key, [, body, days]] of Object.entries(rules)) add.run(key, body, days);
 }
@@ -108,7 +112,7 @@ export function automation({
     db
       .prepare('SELECT * FROM routines')
       .all()
-      .map((r) => ({ ...r, title: rules[r.kind][0] }));
+      .map((r) => ({ ...r, title: rules[r.kind][0], audience:roles[targets[r.kind]], template:transport.templateFor(r.kind) }));
   const moves = (id) => db.prepare("SELECT * FROM movements WHERE booking=? AND kind='charge'").all(id);
   const situation = (r) =>
     summarize({ ...r, commission: 0, deposit: 0 }, moves(r.id), todayISO(new Date(clock())));
@@ -128,8 +132,8 @@ export function automation({
     ).run();
     function enqueue(r, kind, when, source = '') {
       const demo = !!JSON.parse(r.data).demo;
-      for (const channel of Object.keys(names)) {
-        const active = transport.live && !demo && transport.ready[channel] && config[kind][channel];
+      for (const channel of additional[kind]?['email','whatsapp']:Object.keys(names)) {
+        const active = transport.live && !demo && transport.available(channel,kind) && config[kind].enabled && config[kind][channel];
         save.run(
           randomUUID(),
           r.id,
@@ -171,12 +175,14 @@ export function automation({
         enqueue(r, notice.kind, Date.parse(notice.created), notice.source);
     }
     db.exec('DELETE FROM movement_notices');
+    planDelivery(db,enqueue,now);
   }
   function render(job) {
     const r = machine(job.booking),
       rule = db.prepare('SELECT * FROM routines WHERE kind=?').get(job.kind);
     const now = clock(),
       channel = job.channel;
+    if(additional[job.kind])return renderDelivery(db,job,r,rule);
     if (!r || r.user !== job.recipient || (job.rev && job.rev !== r.rev))
       return { skip: 'Reserva alterada' };
     if (!rule.enabled || (channel !== 'inbox' && !rule[channel])) return { skip: 'Regra desativada' };
@@ -192,14 +198,17 @@ export function automation({
       return { skip: 'Estadia encerrada' };
     if (['checkin', 'reminder'].includes(job.kind) && (r.arrival || now >= localTime(r.start, 15)))
       return { skip: 'Entrada iniciada' };
+    if(job.kind==='reminder'&&db.prepare("SELECT 1 FROM pix_orders p JOIN movements m ON m.id=p.movement WHERE m.booking=? AND m.state='pending' AND p.reported IS NOT NULL").get(r.id))return {skip:'Pix informado em conferência'};
     if (job.kind === 'reminder' && (!s.due || s.review)) return { skip: 'Sem saldo exigível' };
     if (job.kind === 'survey' && (feedback(r.id) || !ended(r, now)))
       return { skip: 'Pesquisa respondida ou indisponível' };
     const m = job.source && moves(r.id).find((x) => x.id === job.source);
+    if(job.channel!=='inbox'&&job.kind==='payment'&&r.cancelled)return {skip:'Reserva cancelada'};
     if (job.kind === 'payment' && (!m || m.state !== 'paid')) return { skip: 'Recebimento não vigente' };
     if (job.kind === 'refund' && (!m || m.state !== 'refunded')) return { skip: 'Estorno não vigente' };
     const values = {
       nome: r.name,
+      metodo: m?methods[m.method]:'',
       imovel: stay.name,
       entrada: br(r.start),
       saida: br(r.end),
@@ -210,6 +219,7 @@ export function automation({
     };
     const content = {
       title: rules[job.kind][0],
+      path:routes[targets[job.kind]],
       text: rule.body.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? ''),
     };
     const detail = {
@@ -250,7 +260,7 @@ export function automation({
       complete(job, 'published', 'Em Minhas viagens', content.text);
       return;
     }
-    if (!job.live || !transport.live || !transport.ready[job.channel] || demo) {
+    if (!job.live || !transport.live || !transport.available(job.channel,job.kind) || demo) {
       complete(job, 'preview', demo ? 'Imóvel de exemplo' : 'Envio externo desativado', content.text);
       return;
     }
@@ -385,18 +395,22 @@ export function automation({
   }
   function management(req, res) {
     local();
+    const financial=allowed(req.account,'financeiro');
     const list = db
       .prepare(
         "SELECT * FROM outbox ORDER BY CASE WHEN state IN ('check','failed','retry') THEN 0 WHEN state='waiting' THEN 2 ELSE 1 END,CASE WHEN state='waiting' THEN due ELSE -updated END,state='skipped',rowid DESC LIMIT 1500",
       )
       .all()
-      .map((j) => ({ ...j, title: rules[j.kind][0], body: j.body || render(j).content?.text || '' }));
+      .filter(j=>!targets[j.kind]||financial)
+      .map((j) => ({ ...j, audience:roles[targets[j.kind]],title: rules[j.kind][0], body: j.body || render(j).content?.text || '' }));
     res.json({
       list,
-      rules: settings(),
+      financial,
+      rules: settings().filter(r=>!targets[r.kind]||financial),
       names,
       live: transport.live,
       ready: transport.ready,
+      meta:transport.meta,
       calendar: cal.read(),
       guides: db.prepare('SELECT * FROM guest_guides').all(),
       feedback: db.prepare('SELECT * FROM feedback ORDER BY created DESC').all(),
@@ -413,6 +427,7 @@ export function automation({
     }
     transaction(() => {
       if (b.action === 'routine') {
+        if(targets[b.kind]&&!allowed(req.account,'financeiro'))fail('Acesso financeiro necessário.',403);
         const body = String(b.body || '').trim();
         if (
           !Object.hasOwn(rules, b.kind) ||
@@ -423,7 +438,7 @@ export function automation({
           b.days > 30
         )
           fail('Confira o texto e os dias de antecedência.');
-        if (/[{}]/.test(body.replace(/\{(nome|imovel|entrada|saida|total|saldo|valor|codigo)\}/g, '')))
+        if (/[{}]/.test(body.replace(additional[b.kind]?/\{(nome|imovel|codigo|valor|metodo)\}/g:/\{(nome|imovel|entrada|saida|total|saldo|valor|codigo|metodo)\}/g, '')))
           fail('Use somente os campos indicados no modelo.');
         db.prepare(
           'UPDATE routines SET enabled=?,body=?,days=?,email=?,whatsapp=?,crm=? WHERE kind=?',
@@ -446,6 +461,8 @@ export function automation({
           fail('Avaliação inexistente.');
         record(db, actor, 'Avaliação revisada', b.booking.slice(0, 8));
       } else if (b.action === 'retry') {
+        const old=db.prepare('SELECT kind FROM outbox WHERE id=?').get(String(b.id));
+        if(targets[old?.kind]&&!allowed(req.account,'financeiro'))fail('Acesso financeiro necessário.',403);
         if (
           !db
             .prepare(

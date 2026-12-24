@@ -1,7 +1,7 @@
 import { useFinance, cash } from './Payments';
 import React, { useState } from 'react';
 import { CalendarDays, Search, Pencil, ChevronRight } from 'lucide-react';
-import { useAdmin } from './Admin';
+import { moduleOptions, useAdmin } from './Admin';
 import { request, Modal } from './Store';
 import { money } from './data';
 import { todayISO, addDays, quote } from './rules';
@@ -193,8 +193,155 @@ export function Properties() {
     />
   );
 }
+function ModulePicker({selected,setSelected}) {
+  return <fieldset className="module-picker">
+            <legend>Módulos permitidos · {selected.length} de {moduleOptions.length}</legend>
+            <p>Selecione pelo menos um módulo. A gestão de permissões permanece exclusiva do master.</p>
+            <div className="controls">
+              <button type="button" onClick={() => setSelected(moduleOptions.map(([k])=>k))}>Selecionar todos</button>
+              <button type="button" onClick={() => setSelected([])}>Limpar</button>
+            </div>
+            <div className="module-list">
+              {moduleOptions.map(([key,label]) => <label key={key} className="check">
+                <input type="checkbox" name="modules" value={key} checked={selected.includes(key)}
+                  onChange={e => setSelected(e.target.checked ? [...selected,key] : selected.filter(k=>k!==key))} />
+                {label}
+              </label>)}
+            </div>
+            <p>Visão geral, Faturamento e Relatórios incluem valores de reservas. Financeiro permite operar pagamentos e repasses.</p>
+          </fieldset>;
+}
+
+const moduleNames = keys => moduleOptions.filter(([k])=>keys.includes(k)).map(([,label])=>label).join(' · ');
+
+export function Profiles() {
+  const { data, open, refresh, setNotice, site } = useAdmin();
+  const [draft,edit] = useState(null);
+  const [error,warn] = useState('');
+  const [busy,setBusy] = useState(false);
+  if (!site.user.master) return null;
+  const members = id => data.people.filter(p=>p.profileId===id);
+  const start = item => { warn(''); edit(item); };
+  async function save(remove = false) {
+    if (busy) return;
+    const n = draft.id ? members(draft.id).length : 0;
+    if (remove && !window.confirm('Excluir o perfil “' + draft.name + '”?')) return;
+    if (!remove && !draft.modules.length) return warn('Selecione pelo menos um módulo.');
+    const previous = data.profiles.find(x=>x.id===draft.id);
+    if (n && moduleNames(previous?.modules || []) !== moduleNames(draft.modules) &&
+        !window.confirm('Aplicar a nova seleção a ' + n + ' conta(s)? As sessões vinculadas serão encerradas.')) return;
+    setBusy(true);
+    warn('');
+    try {
+      await request('admin/profiles',{...draft,remove});
+      await refresh();
+      edit(null);
+      setNotice(remove ? 'Perfil excluído' : 'Perfil salvo');
+    } catch(e) { warn(e.message); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <div className="profiles-top">
+      <p>Defina os módulos uma vez e vincule o perfil a várias contas. Só o master pode alterar permissões.</p>
+      <button className="primary" onClick={()=>start({name:'',modules:[]})}>Criar perfil</button>
+    </div>
+    {!data.profiles.length && <section className="box quiet">
+      <b>Crie o primeiro perfil da equipe</b>
+      <p>Por exemplo, crie “Recepção” com Operação de hoje, Reservas e Hóspedes.</p>
+    </section>}
+    <div className="profile-grid">
+      {data.profiles.map(profile=>{
+        const linked = members(profile.id);
+        return <section className="box profile-item" key={profile.id}>
+          <header><h2>{profile.name}</h2><button onClick={()=>start(profile)}>Editar</button></header>
+          <div className="profile-body">
+            <b>{profile.modules.length} de {moduleOptions.length} módulos</b>
+            <div className="profile-tags">{moduleOptions.filter(([k])=>profile.modules.includes(k)).map(([k,label])=>
+              <span key={k}>{label}</span>)}</div>
+            <details>
+              <summary>{linked.length} {linked.length===1?'usuário vinculado':'usuários vinculados'}</summary>
+              {linked.map(p=><button key={p.id} onClick={()=>open({type:'person',id:p.id})}>{p.name} · {p.email}</button>)}
+            </details>
+            <form onSubmit={e=>{
+              e.preventDefault();
+              open({type:'person',id:Number(e.currentTarget.elements.person.value),preset:profile.id});
+              e.currentTarget.reset();
+            }}>
+              <select name="person" aria-label={'Vincular a '+profile.name} defaultValue="" required>
+                <option value="" disabled>Selecionar usuário</option>
+                {data.people.filter(p=>!p.master && !p.pending && !p.disabled && p.profileId!==profile.id).map(p=>
+                  <option key={p.id} value={p.id}>{p.name} · {p.email}</option>)}
+              </select>
+              <button>Vincular</button>
+            </form>
+          </div>
+        </section>;
+      })}
+    </div>
+    {draft && <Modal kind="ops editbox" title={draft.id?'Editar perfil':'Criar perfil'} close={()=>{if(!busy)edit(null)}}>
+      <form onSubmit={e=>{e.preventDefault();save();}}>
+        <label>Nome do perfil
+          <input required minLength={2} maxLength={60} placeholder="Ex. Recepção" value={draft.name}
+            onChange={e=>edit({...draft,name:e.target.value})}/>
+        </label>
+        <ModulePicker selected={draft.modules} setSelected={modules=>edit({...draft,modules})}/>
+        {draft.id && members(draft.id).length>0 && <p>Para excluir, desvincule as contas deste perfil primeiro.</p>}
+        {error && <p role="alert">{error}</p>}
+        <div className="controls">
+          {draft.id && <button type="button" className="danger" disabled={busy || !!members(draft.id).length}
+            onClick={()=>save(true)}>Excluir perfil</button>}
+          <button type="button" disabled={busy} onClick={()=>edit(null)}>Cancelar</button>
+          <button className="primary" disabled={busy}>Salvar perfil</button>
+        </div>
+      </form>
+    </Modal>}
+  </>;
+}
+
+export function UserDirectory() {
+  const { data, site, match, stage, setStage, open, search, go } = useAdmin();
+  const [role, setRole] = useState('');
+  const all = data.people;
+  const statusOf = p => p.disabled ? 'Suspensa' : p.pending ? 'Convite pendente' : 'Ativa';
+  const groups = [
+    ['Todos', all],
+    ['Administradores', all.filter(p => p.admin)],
+    ['Usuários comuns', all.filter(p => !p.admin)],
+  ];
+  const people = (groups.find(([key]) => key === role) || groups[0])[1];
+  const rows = people.filter(p => match(p.name, p.email, p.phone) && (!stage || statusOf(p) === stage));
+  return <>
+    <div className="access-tabs" role="group" aria-label="Filtrar por acesso">
+      {!!site.user.master && <button onClick={()=>go('perfis')}>Perfis de acesso</button>}
+      {groups.map(([label, accounts]) => (
+        <button key={label} aria-pressed={(role || 'Todos') === label}
+          onClick={() => { setRole(label); search(''); setStage(''); }}>
+          {label} <b>{accounts.length}</b>
+        </button>
+      ))}
+    </div>
+    <Grid placeholder="Nome, e-mail ou telefone"
+      options={['Ativa', 'Convite pendente', 'Suspensa']}
+      columns={['Usuário', 'E-mail', 'Acesso', 'Situação', 'Ações']}
+      empty="Nenhuma conta encontrada para estes filtros."
+      rows={rows.map(p => (
+        <tr key={p.id}>
+          <td><b>{p.name}{site.user.id === p.id ? ' (você)' : ''}</b><small>{p.phone}</small></td>
+          <td style={{ overflowWrap: 'anywhere' }}>{p.email}</td>
+          <td>{p.master ? 'Administrador master' : p.admin ? 'Administrador' : 'Comum'}
+            {p.admin && site.user.master ? <small>{!p.master && (data.profiles.find(x=>x.id===p.profileId)?.name || 'Individual') + ' · '}{p.master ? 'Todos os módulos' : p.modules.length + (p.modules.length === 1 ? ' módulo' : ' módulos')}</small> : null}</td>
+          <td><Badge off={p.disabled}>{statusOf(p)}</Badge></td>
+          <td>{p.admin && !site.user.master ? 'Protegido' : <button aria-label={'Gerenciar ' + p.email} onClick={() => open({ type: 'person', id: p.id })}>
+            Gerenciar <ChevronRight size={14} />
+          </button>}</td>
+        </tr>
+      ))} />
+    <p className="method">Somente o administrador master pode conceder acesso ao painel e escolher os módulos de cada administrador. Alterações de acesso ficam registradas em Atividade.</p>
+  </>;
+}
+
 export function People() {
-  const { page, data, match, stage, open } = useAdmin();
+  const { page, data, match, stage, open, site } = useAdmin();
   const owners = page === 'proprietarios';
   const rows = data.people.filter(
     (p) =>
@@ -222,7 +369,7 @@ export function People() {
               <td>
                 <b>{p.name}</b>
                 <small>
-                  {p.admin ? 'Administrador' : p.host || properties.length ? 'Proprietário' : 'Hóspede'}
+                  {p.master ? 'Administrador master' : p.admin ? 'Administrador' : p.host || properties.length ? 'Proprietário' : 'Hóspede'}
                 </small>
               </td>
               <td>
@@ -237,10 +384,10 @@ export function People() {
                 </Badge>
               </td>
               <td>
-                <button onClick={() => open({ type: 'person', id: p.id })}>
+                {p.admin && !site.user.master ? 'Protegido' : <button onClick={() => open({ type: 'person', id: p.id })}>
                   Gerenciar
                   <ChevronRight size={14} />
-                </button>
+                </button>}
               </td>
             </tr>
           );
@@ -279,9 +426,15 @@ export function Activity() {
     </>
   );
 }
-function Person({ p }) {
+function Person({ p, preset }) {
   const { site, data, open, stays } = useAdmin();
   const own = site.user.id === p.id;
+  const [selected,setSelected] = useState(p.modules || []);
+  const master = !!site.user.master;
+  const [suspended, setSuspended] = useState(!!p.disabled);
+  const [admin, setAdmin] = useState(!!p.admin || !!preset);
+  const [profileId,pick] = useState(preset || p.profileId || '');
+  const profile = data.profiles?.find(x=>x.id===Number(profileId));
   return (
     <>
       <p>{p.email}</p>
@@ -307,17 +460,31 @@ function Person({ p }) {
         <textarea name="notes" rows="2" maxLength="1000" defaultValue={p.notes} />
       </label>
       {own ? (
-        <p>Esta é sua conta. Seu próprio acesso administrativo fica protegido.</p>
+        <p>Administrador master · Você tem acesso a todos os módulos. Seu acesso está protegido.</p>
       ) : (
         <>
-          <label className="check">
-            <input name="admin" disabled={!!p.pending} type="checkbox" defaultChecked={!!p.admin} />
-            Acesso administrativo completo
-          </label>
-          <label className="check">
-            <input name="disabled" type="checkbox" defaultChecked={!!p.disabled} />
+          {master && <label className="check">
+            <input name="admin" disabled={!!p.pending || suspended} type="checkbox"
+              checked={admin} onChange={e => setAdmin(e.target.checked)} />
+            Administrador do painel
+          </label>}
+          {master && admin && <>
+            <label>Perfil de acesso
+              <select name="profileId" value={profileId} onChange={e=>pick(e.target.value)}>
+                <option value="">Permissões individuais</option>
+                {data.profiles.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
+                {profileId && !profile && <option value={profileId}>Perfil indisponível</option>}
+              </select>
+            </label>
+            {profileId ? <p>{profile ? moduleNames(profile.modules) : 'Escolha um perfil válido.'}</p> :
+              <ModulePicker selected={selected} setSelected={setSelected}/>}
+          </>}
+          {site.user.modules.includes('usuarios') ? <label className="check">
+            <input name="disabled" type="checkbox" checked={suspended}
+              onChange={e => { setSuspended(e.target.checked); if (e.target.checked) setAdmin(false); }} />
             Suspender acesso à conta
-          </label>
+          </label> : suspended && <input type="hidden" name="disabled" value="1" />}
+          {!!p.pending && <p>A pessoa precisa aceitar o convite antes de receber acesso administrativo.</p>}
           <p>Alterar permissões encerra as sessões desta pessoa. Imóveis e reservas são preservados.</p>
         </>
       )}
@@ -475,7 +642,7 @@ function Booking({ r, setDraft }) {
   );
 }
 function Detail({ r, send, busy }) {
-  const { users, stays, open, go, setPeriod, setScope, setProperty } = useAdmin();
+  const { users, stays, open, go, can, setPeriod, setScope, setProperty } = useAdmin();
   const { data: billing } = useFinance(true);
   const balance = billing?.accounts.find((a) => a.id === r.id);
   const today = todayISO();
@@ -491,7 +658,7 @@ function Detail({ r, send, busy }) {
         {br(r.start)} a {br(r.end)} · {r.guests} {r.guests === 1 ? 'pessoa' : 'pessoas'}
       </p>
       <b>
-        {money(r.total)} · {status(r)}
+        {r.total != null && money(r.total) + ' · '}{status(r)}
       </b>
       <p>Código {r.id}</p>
       {balance && (
@@ -521,7 +688,7 @@ function Detail({ r, send, busy }) {
       )}
       {!r.cancelled && !r.departure && (
         <div className="controls">
-          {!r.arrival && r.start >= today && (
+          {can('reservas') && !r.arrival && r.start >= today && (
             <>
               <button type="button" onClick={() => open({ type: 'booking', id: r.id })}>
                 Editar reserva
@@ -555,7 +722,7 @@ function Detail({ r, send, busy }) {
     </>
   );
 }
-export function Editor({ type, id }) {
+export function Editor({ type, id, preset }) {
   const {
     page,
     open,
@@ -581,8 +748,9 @@ export function Editor({ type, id }) {
     if (!busy) open(null);
   };
   const [invite, setInvite] = useState(null);
+  const [original] = useState(() => type === 'person' ? users[id] : null);
   const title = {
-    invite: id ? 'Renovar convite' : page === 'proprietarios' ? 'Novo proprietário' : 'Novo hóspede',
+    invite: id ? 'Renovar convite' : page === 'usuarios' ? 'Convidar usuário' : page === 'proprietarios' ? 'Novo proprietário' : 'Novo hóspede',
     booking: id ? 'Editar reserva' : 'Nova reserva',
     detail: 'Detalhes da reserva',
     cancel: 'Cancelar reserva',
@@ -618,13 +786,28 @@ export function Editor({ type, id }) {
     if (busy) return;
     const f = Object.fromEntries(new FormData(e.currentTarget));
     if (type === 'invite') return send('admin/invite', { ...f, id, host: page === 'proprietarios' });
-    if (type === 'person')
-      return send('admin/people', {
-        ...f,
-        id,
-        disabled: !!f.disabled,
-        admin: site.user.id === id || !!f.admin,
-      });
+    if (type === 'person') {
+      const admin = site.user.id === id || !!f.admin;
+      const disabled = !!f.disabled;
+      const profileId = admin && !original.master && f.profileId ? Number(f.profileId) : null;
+      const profile = data.profiles?.find(x=>x.id===profileId);
+      if (profileId && !profile) return setError('Escolha um perfil válido.');
+      const modules = admin && !original.master && !profileId ? new FormData(e.currentTarget).getAll('modules') : undefined;
+      if (modules && !modules.length) return setError('Selecione pelo menos um módulo.');
+      const changes = [];
+      if (profileId !== (original.profileId ?? null))
+        changes.push(profile ? 'Vincular ao perfil ' + profile.name + ' — ' + moduleNames(profile.modules)
+          : admin ? 'Trocar para permissões individuais' : 'Desvincular perfil');
+      if (modules && JSON.stringify(modules) !== JSON.stringify(original.modules))
+        changes.push('Módulos permitidos: ' + moduleOptions.filter(([k]) => modules.includes(k)).map(([,label]) => label).join(', '));
+      if (admin !== !!original.admin) changes.push(admin
+        ? 'Conceder acesso administrativo aos módulos selecionados'
+        : 'Remover acesso administrativo');
+      if (disabled !== !!original.disabled) changes.push(disabled ? 'Suspender a conta' : 'Reativar a conta');
+      if (changes.length && !window.confirm(original.email + '\n\n' + changes.join('\n') +
+          '\n\nAs sessões desta pessoa serão encerradas. Confirmar?')) return;
+      return send('admin/people', { ...f, host: !!f.host, id, disabled, admin, modules, profileId, profileVersion:profile?.version, original });
+    }
     if (type === 'listing')
       return send('admin/listings', {
         ...f,
@@ -689,7 +872,7 @@ export function Editor({ type, id }) {
           ))}
         {type === 'detail' && <Detail r={r} send={send} busy={busy} />}
         {type === 'booking' && <Booking r={draft} setDraft={setDraft} />}
-        {type === 'person' && <Person p={users[id]} />}
+        {type === 'person' && <Person p={original} preset={preset} />}
         {type === 'listing' && <Listing stay={stays[id]} />}
         {type === 'cancel' && (
           <>

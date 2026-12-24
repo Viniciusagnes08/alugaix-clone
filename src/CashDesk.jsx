@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import {VerifyDestinations} from './Destination';
 import { useAdmin } from './Admin';
 import { Export } from './Insights';
 import { useFinance, cash, cents, Payment } from './Payments';
@@ -201,7 +202,7 @@ function Policies({ items, save }) {
       </header>
       <p className="method">
         Os percentuais passam a valer para novas reservas. O sinal é opcional. O repasse usa o total
-        liquidado menos taxas e comissão sobre esse líquido. A comissão inicial é zero. O proprietário é
+        liquidado menos taxas e comissão sobre esse líquido. Ao salvar um imóvel, a condição própria substitui a padrão. O proprietário é
         definido no momento da reserva.
       </p>
       {items.map((p) => (
@@ -219,7 +220,7 @@ function Policies({ items, save }) {
             });
           }}
         >
-          <b>{stays[p.id].name}</b>
+          <b>{stays[p.id].name} · {p.custom?'Própria':'Padrão'}</b>
           <label>
             Sinal (%)
             <input
@@ -331,7 +332,7 @@ export function CashDesk() {
         users[a.user]?.name,
         stays[a.stayId]?.name,
         users[a.owner]?.name,
-        ...a.moves.flatMap((m) => [m.id, m.remote, m.reference]),
+        ...a.moves.flatMap((m) => [m.id, m.remote, m.reference,m.pix?.txid]),
       ) &&
       (!filter || stat(a) === filter),
   );
@@ -378,6 +379,42 @@ export function CashDesk() {
               : environments[data.mode]}
         </span>
       </section>
+      {tab==='Condições'&&data.receiver!==undefined&&<section className="box">
+        <h2>Pix do Vemora Host · {data.receiver?'Ativo':'Não configurado'}</h2>
+        <p>Use a chave da conta que receberá as reservas. O código Pix mostra essa chave ao pagador. Prefira uma chave aleatória.</p>
+        <form className="controls" key={data.receiver?.pixKey||'new'} onSubmit={e=>{
+          e.preventDefault();
+          const f=new FormData(e.currentTarget);
+          save({action:'configurePix',...Object.fromEntries(f),checked:f.has('checked')});
+        }}>
+          <label>Chave Pix <input name="pixKey" required maxLength={77} placeholder="Aleatória, CNPJ ou e-mail" defaultValue={data.receiver?.pixKey}/></label>
+          <label>Nome do recebedor <input name="name" required maxLength={25} defaultValue={data.receiver?.name}/></label>
+          <label>Cidade <input name="city" required maxLength={15} defaultValue={data.receiver?.city}/></label>
+          <label><input name="checked" type="checkbox" required/> Conferi os dados e a titularidade da chave</label>
+          <button>Salvar e ativar Pix</button>
+          {data.receiver&&<button type="button" onClick={()=>save({action:'configurePix',disable:true})}>Desativar</button>}
+        </form>
+        {warning&&<p role="alert">{warning}</p>}
+      </section>}
+      {tab==='Cobranças'&&data.accounts.some(a=>a.moves.some(m=>m.state==='pending'&&m.pix?.reported))&&
+        <section className="box"><h2>Pix aguardando conferência</h2>
+          {data.accounts.flatMap(a=>a.moves.filter(m=>m.state==='pending'&&m.pix?.reported).map(m=>
+            <button key={m.id} className="primary" onClick={()=>{setScope('reais');setProperty('');show(a)}}>
+              {users[a.user]?.name} · {cash(m.cents)} · {m.pix.txid} →</button>))}
+        </section>}
+      {tab==='Condições'&&data.defaultCommission!==undefined&&<section className="box">
+        <h2>Comissão padrão do Vemora Host</h2>
+        <p>Aplica-se apenas a novas reservas dos imóveis sem condição própria. A base é o pagamento liquidado, descontadas as taxas do provedor.</p>
+        <form key={String(data.defaultCommission)} className="controls" onSubmit={e=>{
+          e.preventDefault();
+          save({action:'defaultCommission',commission:cents(new FormData(e.currentTarget).get('rate'))});
+        }}>
+          <label>Comissão (%) <input type="number" required name="rate" min="0" max="99.99" step=".01"
+            defaultValue={data.defaultCommission===null?'':data.defaultCommission/100} placeholder="Sem padrão"/></label>
+          <button>Salvar comissão padrão</button>
+        </form>
+      </section>}
+      {tab==='Repasses'&&<VerifyDestinations data={data.payouts} save={save}/>}
       {scope === 'todos' ? (
         <section className="box">
           <h2>Escolha a origem dos lançamentos</h2>

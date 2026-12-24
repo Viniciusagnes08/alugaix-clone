@@ -1,10 +1,14 @@
+import {migratePix,internalPix} from './pix.js';
+import {migratePayouts,payouts} from './payouts.js';
 import { randomUUID } from 'node:crypto';
 import { record } from './admin.js';
-import { asaasState } from './asaas.js';
+
 import { summarize, entries, states, methods } from './src/billing.js';
 import { todayISO, validDate } from './src/rules.js';
 
 export function migrateFinance(db) {
+  migratePayouts(db);
+  migratePix(db);
   db.exec(`CREATE TABLE IF NOT EXISTS policies(stay INTEGER PRIMARY KEY REFERENCES listings,deposit INTEGER NOT NULL,commission INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS contracts(booking TEXT PRIMARY KEY REFERENCES bookings,owner INTEGER REFERENCES users,deposit INTEGER NOT NULL,commission INTEGER NOT NULL,demo INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS movements(
@@ -14,8 +18,11 @@ export function migrateFinance(db) {
  reference TEXT,reason TEXT,bankRef TEXT,returnRef TEXT,UNIQUE(mode,remote),UNIQUE(mode,reference));
  CREATE INDEX IF NOT EXISTS movement_booking ON movements(booking);
  CREATE TABLE IF NOT EXISTS statement_lines(ref TEXT PRIMARY KEY,move TEXT NOT NULL REFERENCES movements,side TEXT NOT NULL,day TEXT NOT NULL,cents INTEGER NOT NULL, UNIQUE(move,side));
- CREATE VIEW IF NOT EXISTS current_terms AS SELECT l.id,l.owner,coalesce(p.deposit,3000) AS deposit,coalesce(p.commission,0) AS commission,coalesce(json_extract(l.data,'$.demo'),0) AS demo FROM listings l LEFT JOIN policies p ON p.stay=l.id;
+ CREATE TABLE IF NOT EXISTS platform_terms(id INTEGER PRIMARY KEY CHECK(id=1),commission INTEGER NOT NULL CHECK(commission BETWEEN 0 AND 10000));
+ DROP VIEW IF EXISTS current_terms;
+ CREATE VIEW current_terms AS SELECT l.id,l.owner,coalesce(p.deposit,3000) AS deposit,coalesce(p.commission,(SELECT commission FROM platform_terms WHERE id=1),0) AS commission,coalesce(json_extract(l.data,'$.demo'),0) AS demo FROM listings l LEFT JOIN policies p ON p.stay=l.id;
  INSERT OR IGNORE INTO contracts SELECT b.id,t.owner,t.deposit,t.commission,t.demo FROM bookings b JOIN current_terms t ON t.id=b.stayId WHERE b.user IS NOT NULL;
+ INSERT OR IGNORE INTO platform_terms(id,commission) VALUES(1,1000);
  CREATE TRIGGER IF NOT EXISTS booking_terms AFTER INSERT ON bookings WHEN NEW.user IS NOT NULL BEGIN
  INSERT INTO contracts SELECT NEW.id,owner,deposit,commission,demo FROM current_terms WHERE id=NEW.stayId; END;
  CREATE TRIGGER IF NOT EXISTS move_terms AFTER UPDATE OF stayId ON bookings WHEN NEW.stayId<>OLD.stayId AND NEW.user IS NOT NULL BEGIN
@@ -47,14 +54,16 @@ export function finance({ db, transaction, fail, gateway }) {
     );
   const requireProvider = (m) =>
     check(gateway && gateway.mode === m.mode, 'O ambiente do provedor mudou. Confira a configuração.');
+  const pix=internalPix({db,check,log,save});
+  const mode=()=>gateway?.mode||(pix.receiver()?'internal':'offline');
   const environment = (r, list) => {
     const used = list.find((m) => m.state !== 'void')?.mode;
     if (used === 'sandbox' || used === 'demo') return used;
     if (r.demo) return gateway?.mode === 'sandbox' ? 'sandbox' : 'demo';
-    return gateway?.mode === 'live' ? 'live' : 'offline';
+    return gateway?.mode==='sandbox'?'offline':mode();
   };
   function account(r, isAdmin) {
-    const all = rows(r.id),
+    const all = rows(r.id).map(m=>m.mode==='internal'?{...m,pix:pix.order(m.id)}:m),
       summary = summarize(r, all, todayISO());
     const mode = environment(r, all);
     const common = {
@@ -80,13 +89,15 @@ export function finance({ db, transaction, fail, gateway }) {
         start: r.start,
         end: r.end,
         commissionRate: r.commission,
+        automatic: !!(gateway?.automatic&&db.prepare('SELECT 1 FROM payout_opt_in WHERE booking=?').get(r.id)&&!all.some(m=>m.kind==='payout')),
         moves: all,
       };
     return {
       ...common,
       moves: all
         .filter((m) => m.kind === 'charge')
-        .map(({ id, method, state, cents, mode, created, part, link, kind }) => ({
+        .map(({ id, method, state, cents, mode, created, part, link, kind, pix }) => ({
+          pix,
           id,
           method,
           state,
@@ -132,7 +143,7 @@ export function finance({ db, transaction, fail, gateway }) {
     const id = randomUUID(),
       time = new Date().toISOString();
     const manual = mode === 'manual' || b.action === 'manual' || b.action === 'recordPayout';
-    const state = manual ? 'paid' : mode === 'demo' ? 'pending' : 'creating';
+    const state = manual ? 'paid' : ['demo','internal'].includes(mode) ? 'pending' : 'creating';
     let reference = null,
       fee = 0,
       day = null;
@@ -142,7 +153,7 @@ export function finance({ db, transaction, fail, gateway }) {
       check(
         reference.length >= 3 &&
           reference.length <= 120 &&
-          !db.prepare('SELECT 1 FROM movements WHERE mode=? AND reference=?').get(mode, reference),
+          !db.prepare('SELECT 1 FROM movements WHERE upper(reference)=upper(?)').get(reference),
         'Informe um comprovante válido e ainda não utilizado.',
       );
       day = b.date;
@@ -169,9 +180,13 @@ export function finance({ db, transaction, fail, gateway }) {
     else check(r.user === user.id, 'A cobrança online deve ser aberta pelo hóspede da reserva.', 403);
     check(!manual || env !== 'sandbox', 'Não misture sandbox e registros manuais.');
     const mode = manual ? (r.demo ? 'demo' : 'manual') : env;
-    if (!manual && mode !== 'demo') requireProvider({ mode });
+    if(!manual&&mode==='internal')check(!payout&&b.method==='PIX','Pagamento disponível apenas por Pix.');
+    else if (!manual && mode !== 'demo') requireProvider({ mode });
     check(!r.cancelled && !s.review, 'Reserva cancelada ou com pendência de conferência.');
     if (payout) {
+      if(gateway?.automatic&&db.prepare('SELECT 1 FROM payout_opt_in WHERE booking=?').get(r.id)){
+        check(list.some(m=>m.kind==='payout')&&user.master,'Reserva vinculada ao repasse automático.');
+      }
       check(
         s.ready && b.cents === s.share && b.owner === r.owner,
         'Repasse indisponível ou valor alterado.',
@@ -204,7 +219,7 @@ export function finance({ db, transaction, fail, gateway }) {
       Object.hasOwn(methods, b.method) && (manual || ['PIX', 'CREDIT_CARD'].includes(b.method)),
       'Forma de pagamento inválida.',
     );
-    if (!manual && mode !== 'demo')
+    if (!manual && !['demo','internal'].includes(mode))
       check(
         typeof b.document === 'string' && /^(\d{11}|\d{14})$/.test(b.document),
         'Informe CPF ou CNPJ do pagador.',
@@ -225,26 +240,36 @@ export function finance({ db, transaction, fail, gateway }) {
     const resource = { ...m, remote: m.remote || remote || null };
     let next;
     try {
-      next = asaasState(resource, await gateway.read(resource));
+      next = gateway.state(resource, await gateway.read(resource));
     } catch {
       fail(
-        'Não foi possível validar o lançamento no Asaas. Confira a referência antes de repetir.',
+        'Não foi possível validar o lançamento no provedor. Confira a referência antes de repetir.',
         502,
       );
     }
+    if(m.state==='paid'&&next.state==='paid'&&m.fee!==next.fee)next.state='review';
     transaction(() => save(m, next, actor));
+    return next;
   }
   async function create(b, user) {
-    const m = transaction(() => start(b, user));
+    const m = transaction(() => {
+      const move=start(b,user);
+      if(move.mode==='internal')pix.issue(move);
+      auto.enroll(move);
+      return move;
+    });
+    return dispatch(m,user,b);
+  }
+  async function dispatch(m,user,b){
     if (m.state !== 'creating') return;
     let next;
     try {
-      next = asaasState(m, await gateway.create(m, user, b));
+      next = gateway.state(m, await gateway.create(m, user, b));
     } catch (e) {
       transaction(() => save(m, { state: e.refused ? 'void' : 'review' }, user.id));
       fail(
         e.refused
-          ? 'O Asaas não aceitou os dados. Confira o cadastro e o valor.'
+          ? 'O provedor não aceitou os dados. Confira o cadastro e o valor.'
           : 'Retorno inconclusivo. Confira com o provedor antes de repetir.',
         502,
       );
@@ -260,10 +285,12 @@ export function finance({ db, transaction, fail, gateway }) {
     if (b.action === 'sync') return sync(m, user.id, b.remote);
     if (b.action === 'pix') {
       check(m.method === 'PIX' && !payout && !r.cancelled && m.state === 'pending');
+      if(m.mode==='internal')return pix.qr(m);
       requireProvider(m);
       const { encodedImage, payload, expirationDate } = await gateway.pix(m);
       return { encodedImage, payload, expirationDate };
     }
+    if(m.mode==='internal'&&b.action!=='refund')return transaction(()=>pix.reconcile(b,user,find(m.id),contract(m.booking)));
     if (b.action === 'simulate') {
       check(
         m.mode === 'demo' && m.state === 'pending' && !r.cancelled,
@@ -292,7 +319,7 @@ export function finance({ db, transaction, fail, gateway }) {
       );
     }
     const reason = refund ? b.reason.trim() : '';
-    if (m.mode === 'manual' || m.mode === 'demo')
+    if (['manual','demo','internal'].includes(m.mode))
       return transaction(() => save(m, { state: refund ? 'refunded' : 'void' }, user.id, reason));
     requireProvider(m);
     transaction(() => save(m, { state: refund ? 'refunding' : 'review' }, user.id, reason));
@@ -317,7 +344,7 @@ export function finance({ db, transaction, fail, gateway }) {
           );
           log(user.id, 'Solicitação recusada', m);
         });
-      fail('Confira a situação no Asaas antes de prosseguir.', 502);
+      fail('Confira a situação no provedor antes de prosseguir.', 502);
     }
   }
   function match(b, user) {
@@ -389,9 +416,12 @@ export function finance({ db, transaction, fail, gateway }) {
       'Sinal ' + b.deposit / 100 + '% · Comissão ' + b.commission / 100 + '%',
     );
   }
+  const auto=payouts({db,gateway,check,transaction,contract,rows,sync,insert,dispatch});
   return {
+    mode,
+    payHosts:auto.run,
     async webhook(req, res) {
-      check(gateway && gateway.authentic(req.get('asaas-access-token')), 'Token inválido.', 403);
+      check(gateway && gateway.authentic(req.get(gateway.tokenHeader)), 'Token inválido.', 403);
       const obj = req.body.payment || req.body.transfer;
       check(typeof obj?.id === 'string', 'Evento inválido.', 400);
       const m =
@@ -426,11 +456,15 @@ export function finance({ db, transaction, fail, gateway }) {
             stayId: r.stayId,
             start: r.start,
             end: r.end,
+            total: a.total,
+            mode: a.mode,
             share: a.share,
             commission: a.commission,
             fees: a.fees,
             received: a.received,
             paidOut: a.paidOut,
+            payoutState:a.moves.find(m=>m.kind==='payout')?.state,
+            enrolled:!!db.prepare('SELECT 1 FROM payout_opt_in WHERE booking=?').get(r.id),
             ready: a.ready,
             cancelled: r.cancelled,
             demo: r.demo,
@@ -440,16 +474,27 @@ export function finance({ db, transaction, fail, gateway }) {
       res.json({
         accounts,
         owned,
-        mode: gateway?.mode || 'offline',
+        payouts:auto.view(u,all),
+        mode:mode(),
+        receiver:all&&u.master&&!gateway?pix.receiver()||null:undefined,
         transfers: !!gateway?.transfers,
-        policies: all ? db.prepare('SELECT * FROM current_terms').all() : undefined,
+        defaultCommission: all&&u.master?db.prepare('SELECT commission FROM platform_terms WHERE id=1').get()?.commission??null:undefined,
+        policies: all ? db.prepare('SELECT t.*, p.stay IS NOT NULL AS custom FROM current_terms t LEFT JOIN policies p ON p.stay=t.id').all() : undefined,
       });
     },
     async act(req, res) {
       const b = req.body,
         user = req.account;
       let result;
-      if (b.action === 'policy') transaction(() => policy(b, user));
+      if(b.action==='configurePix'&&!gateway)transaction(()=>pix.setup(b,user));
+      else if(['destination','verifyDestination'].includes(b.action))transaction(()=>auto.edit(user,b));
+      else if (b.action==='defaultCommission')transaction(()=>{
+        check(user.master&&user.admin,'Apenas o administrador master pode alterar a comissão padrão.',403);
+        check(Number.isInteger(b.commission)&&b.commission>=0&&b.commission<10000,'Confira o percentual.');
+        db.prepare('INSERT OR REPLACE INTO platform_terms VALUES(1,?)').run(b.commission);
+        record(db,user.id,'Comissão padrão','Novas reservas',b.commission/100+'%');
+      });
+      else if (b.action === 'policy') transaction(() => policy(b, user));
       else if (b.action === 'match') transaction(() => match(b, user));
       else if (b.action === 'unmatch') transaction(() => unmatch(b, user));
       else if (['charge', 'manual', 'payout', 'recordPayout'].includes(b.action)) await create(b, user);
