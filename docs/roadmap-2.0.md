@@ -1,9 +1,11 @@
-# Nó Stay 2.0 — acompanhamento técnico
+# Vemora Host 2.0 — acompanhamento técnico
 
 ## Fase 1
 - Segurança HTTP, autenticação modular, sessões, tokens e recuperação de conta: código integrado; CI do commit 329c2b1 aprovado. Homologação real de e-mail e navegador pendente.
 - Testes isolados de envio de e-mail: adicionados; CI pendente.
-- 2FA: pendente; exigir proteção de segredo, recuperação de uso único, limitação de tentativas e testes de replay.
+- 2FA: concluído; cadastro por QR Code, segredo cifrado, códigos de recuperação de uso único, limite por conta, proteção contra replay e o mesmo fator no login Google (tests/account.test.js).
+- Vemora Host: código de produção trazido para o Git (v14 do servidor + pacote de e-mail e WhatsApp), unido à Fase 1.
+- Proteções de marketplace: anúncio em análise, limites de reserva, prazo opcional para pagar, contato e LGPD (exportar e excluir conta): concluídos.
 - PostgreSQL: pendente; inventariar SQL SQLite, migrar em ambiente isolado, reconciliar dados e ensaiar rollback antes de trocar produção.
 - Redis/filas: pendente; definir idempotência, retries, locks e observabilidade.
 - Imagens: pendente; armazenamento privado de origem, URLs autorizadas quando necessário, migração verificável.

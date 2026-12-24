@@ -1,45 +1,63 @@
-# Nó Stay
+# Vemora Host
 
-Aplicação de hospedagem em português, com React, Vite, Express e SQLite. A estrutura visual e os fluxos públicos de [alugaix.com.br](https://alugaix.com.br/) serviram de referência. O projeto tem identidade e textos próprios. Os oito anúncios iniciais, avaliações, datas e preços são exemplos.
+Plataforma de aluguel por temporada em português, com React, Vite, Express e SQLite. Conecta viajantes e anfitriões: busca com mapa, reserva confirmada na hora, conversa direta, pagamentos com comissão, repasses, avisos por e-mail e WhatsApp e um painel administrativo completo. Os oito anúncios iniciais, notas e preços são exemplos e aparecem marcados como tal.
+
+> Este repositório é a fonte do código publicado em produção. Publique a partir da `main`, depois dos testes e do build.
 
 ## Rodar localmente
 
-Use Node.js 24 ou mais recente e npm. Na raiz do projeto, execute
+Use Node.js 24 ou mais recente e npm.
 
 ```bash
 npm ci
-npm run dev
+npm run dev        # desenvolvimento em http://localhost:4173
+npm test           # testes da API, financeiro, automações e conta
+npm run build && npm start   # versão compilada
 ```
 
-Abra [localhost:4173](http://localhost:4173). Para testar a versão compilada, encerre o servidor de desenvolvimento e execute
+O servidor Node atende a interface e a API na mesma origem. A pasta `dist` sozinha não oferece login, dados ou reservas. Use `PORT` e `HOSTNAME_BIND` para ajustar porta e endereço.
+
+## O que o sistema oferece
+
+- **Busca e imóveis**: cidade, bairro, datas, hóspedes, filtros por estrutura e comodidades, mapa carregado sob demanda e preço total do período já com a limpeza.
+- **Conta única para viajar e anunciar**: e-mail e senha ou login Google, escolha do modo viajante ou anfitrião e troca pelo menu.
+- **Painel do viajante** (`/viajante`): visão geral, reservas, viagens, pagamentos, favoritos salvos na conta e mensagens com anfitriões.
+- **Painel do anfitrião** (`/anfitriao`): imóveis, reservas, calendário e diárias, ganhos, recebimento por Pix e mensagens.
+- **Minha conta** (`/entrar`): perfil, confirmação de e-mail, verificação em duas etapas com QR Code e códigos de recuperação, sessões ativas, cópia dos dados e exclusão da conta.
+- **Contato** (`/contato`): formulário com consentimento; as mensagens aparecem em **Admin → Contatos**.
+- **Avaliações**: imóveis reais mostram a média das notas de quem concluiu a estadia; os exemplos exibem notas ilustrativas identificadas.
+
+## Regras de proteção
+
+| Regra | Como funciona | Ajuste |
+| --- | --- | --- |
+| Anúncio novo | Entra **em análise**, oculto das buscas, até a equipe aprovar em **Admin → Imóveis** (desmarcar "Pausar" e salvar). Contas com o módulo Imóveis publicam direto. | — |
+| E-mail confirmado | Quando o envio de e-mail está ativo, é exigido para reservar e anunciar. | `NOSTAY_SEND`, `RESEND_API_KEY`, `NOSTAY_FROM`, `NOSTAY_PUBLIC_URL` |
+| Noites por reserva | Reservas pelo site vão até 90 noites. Estadias maiores são criadas pela equipe. | `NOSTAY_MAX_NIGHTS` (1 a 730) |
+| Reservas sem pagamento | Cada conta mantém até 3 reservas futuras sem pagamento confirmado. | `NOSTAY_MAX_OPEN_BOOKINGS` |
+| Prazo para pagar | Desligado por padrão. Com valor, cancela reservas do site sem nenhuma cobrança após o prazo. Use com o Pix ativo. | `NOSTAY_HOLD_HOURS` (ex.: 24) |
+| Login | Limite por IP (30 em 10 min) e por conta (8 falhas em 15 min). Atrás de proxy, informe quantos saltos confiar. | `TRUST_PROXY=1` ou `NOSTAY_ONE_PROXY=1` |
+| Duas etapas | Ativada pelo titular em Minha conta. Vale para senha, convite e Google. O segredo fica cifrado com AES-256-GCM. | `NOSTAY_MFA_KEY` (64 caracteres hexadecimais) |
+
+Gere a chave do 2FA uma vez e guarde-a com os backups, porque sem ela os códigos cadastrados deixam de funcionar:
 
 ```bash
-npm test
-npm run build
-npm start
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-O servidor Node atende a interface e a API na mesma origem. A pasta `dist` sozinha não oferece login, dados ou reservas. Use `PORT` e `HOSTNAME_BIND` para ajustar a porta e o endereço de escuta. Também é possível iniciar com `npm start -- --port 4180`.
+Em produção, o servidor envia CSP, HSTS (com `SECURE_COOKIE=1` ou HTTPS), `X-Frame-Options`, `Referrer-Policy` e `Permissions-Policy`. As fontes são servidas pelo próprio site.
 
-## Usar o sistema
+## Login Google e administrador master
 
-- **Buscar estadias** aceita cidade, bairro e nome do imóvel, datas e hóspedes. Os filtros incluem diária base, quartos, camas, banheiros e comodidades. O preço exibido para datas selecionadas inclui a limpeza e as tarifas especiais.
-- **Entrar ou criar conta** usa e-mail e senha de 10 a 128 caracteres. A sessão dura até sete dias. Não há verificação de e-mail ou recuperação por e-mail nesta versão.
-- **Meus imóveis** publica anúncios associados à conta. Selecione de 1 a 10 fotos JPG, PNG ou WebP, até 12 MB no total. A primeira foto é a capa. Marque uma localização aproximada pública. Em cada anúncio, abra **Disponibilidade e diárias** para bloquear noites, liberar bloqueios, aplicar ofertas e restaurar preços.
-- **Revisar reserva** exibe o total antes da confirmação. O servidor confere preço, lotação e conflitos na transação de gravação. O calendário cobre 730 dias a partir de hoje, no horário de São Paulo. A noite da saída fica livre.
-- **Minhas viagens** permite cancelar até o dia de entrada, inclusive. A **Área do hóspede** mostra as estadias atuais e futuras. Favoritos e simulações permanecem no navegador. Simulações anteriores continuam disponíveis na mesma origem e no mesmo perfil, sem bloquear o calendário compartilhado.
+Defina `GOOGLE_CLIENT_ID` com o ID OAuth do tipo Web. Uma conta existente com o mesmo e-mail precisa confirmar a senha para vincular o Google.
 
-As reservas valem somente para esta instalação. A confirmação não faz débitos automáticos. Pagamentos e repasses seguem os modos descritos em Financeiro. A sincronização de calendários depende das fontes cadastradas em Automações. O canal de atendimento ao público ainda não está conectado. A página de assinatura permite selecionar períodos longos sem cobrança recorrente.
+O administrador master é definido por `NOSTAY_MASTER_ID` (ID da conta, que precisa ser administradora e ter Google vinculado). Só o master cria perfis de acesso, define módulos de outros administradores, altera a comissão padrão e configura a chave Pix da plataforma.
 
 ## Painel administrativo
 
-Acesse [o painel local](http://localhost:4173/admin). Para a primeira configuração em uma instalação nova, execute `npm run admin:init` no servidor, usando o mesmo diretório de dados do aplicativo. O comando prepara o banco e grava um código aleatório no arquivo privado `ativar-admin.txt` ao lado de `stay.sqlite`. Guarde esse arquivo fora do repositório e das pastas públicas.
+Acesse `/admin`. Para a primeira configuração em uma instalação nova, execute `npm run admin:init` no servidor, usando o mesmo diretório de dados. O comando grava um código de uso único em `ativar-admin.txt`, ao lado de `stay.sqlite`. Abra `/admin`, entre com uma conta sua e cole o código em **Configurar o primeiro administrador**. Guarde o arquivo fora do repositório e apague-o depois.
 
-1. Abra `/admin`, escolha **Entrar ou criar conta** e use uma conta sob seu controle.
-2. Confira o e-mail exibido e cole o código local em **Configurar o primeiro administrador**. O código expira em sete dias. Repetir o comando antes da ativação invalida o anterior.
-3. Após ativar, entre pelo menu **Painel administrativo**. O código usado perde a validade e o comando recusa gerar outro enquanto houver administrador. A primeira pessoa a se cadastrar não recebe permissões automáticas.
-
-As migrações acrescentam campos e tabelas ao banco atual. Antes de atualizar uma instalação com dados próprios, faça uma cópia consistente do SQLite e mantenha-a fora da aplicação.
+Os módulos (Visão geral, Operação de hoje, Reservas, Ocupação, Imóveis, Hóspedes, Proprietários, Faturamento, Financeiro, Relatórios, Automações, Usuários e Atividade) são liberados por perfil de acesso. **Contatos** aparece para quem tem Usuários, Hóspedes ou Proprietários.
 
 ### Gerenciar a operação
 
@@ -57,36 +75,14 @@ Os valores contratados são atribuídos integralmente à data prevista de entrad
 
 ## Financeiro
 
-Abra [Financeiro](http://localhost:4173/admin?aba=financeiro) com uma conta administrativa. Para testar localmente, crie uma reserva de exemplo no site. Em **Minhas viagens**, escolha **Simular pagamento**, selecione sinal ou total, Pix ou cartão e confirme a simulação. O saldo pode ser pago em uma segunda operação. Apenas reservas do servidor têm lançamentos. As simulações antigas do navegador permanecem separadas.
+- **Comissão**: 10% sobre o valor líquido (depois das taxas) para novas reservas, ajustável pelo master em **Financeiro → Condições**, também por imóvel. Reservas existentes guardam as condições da época.
+- **Pix da plataforma**: desligado até o master informar chave, nome do recebedor e cidade em **Financeiro → Condições**. O viajante recebe QR Code e Pix Copia e Cola com identificador próprio e avisa em **Já fiz o Pix**. A equipe confere o crédito no extrato, informa o EndToEndId e dá a baixa. Ninguém confirma o pagamento da própria reserva.
+- **Repasses**: liberados após a saída e a liquidação integral, descontadas taxas e comissão. O anfitrião cadastra a chave Pix em **Ganhos**; o master confere a titularidade. Sem integração bancária, a transferência é feita fora do sistema e registrada com o comprovante.
+- **Avisos de pagamento**: aparecem na tela sem recarregar e ficam salvos na conta do viajante, do anfitrião e do financeiro.
+- **Conciliação e relatórios**: importação de extrato CSV, vínculo manual de referências e exportação em CSV.
+- O adaptador do Asaas (`asaas.js`) continua no código para uma integração futura, mas não é usado por padrão.
 
-- **Cobranças** apresenta reservas pela data prevista de entrada. Selecione **Gerenciar** para consultar lançamentos, baixar um recebimento externo pelo valor e comprovante, cancelar cobranças pendentes ou solicitar o estorno integral de um pagamento. Registros manuais representam apenas operações realizadas fora da plataforma. O estorno de um registro manual também exige uma devolução externa.
-- **Condições** define o sinal opcional (inicialmente 30%) e a comissão (inicialmente 0%). Um sinal de 0% ou 100% oferece apenas pagamento integral. As reservas guardam o responsável e as condições do imóvel no momento da criação. Na migração, as reservas existentes usam o vínculo disponível naquele momento. A mudança de imóvel aplica os termos do novo imóvel e requer cobranças encerradas. Valores são calculados em centavos.
-- **Repasses** libera o valor após checkout registrado ou chegada da data de saída, com proprietário vinculado, liquidação integral e sem pendências. O repasse corresponde ao recebido menos taxas de cobrança e comissão sobre o líquido. Tarifas de transferência informadas pelo Asaas entram no débito do extrato. A equipe pode registrar uma transferência já realizada ou iniciar um Pix se habilitado. O proprietário acompanha seus valores em **Meus imóveis**.
-- **Conciliação** acompanha créditos e débitos pela data de liquidação ou de devolução registrada. Se a API não fornecer a data de liquidação, vale o dia da confirmação local. Associe uma referência bancária única manualmente ou importe CSV UTF-8 de até 500 linhas com cabeçalho `data;referencia;valor;id`. Use a data AAAA-MM-DD, referência única, valor líquido com sinal (negativo para repasses e estornos) e identificador do movimento ou do provedor. A prévia compara ID e valor, sem exigir coincidência entre datas. Confirme só as correspondências. É possível desfazer um vínculo sem apagar o lançamento.
-- **Faturamento** continua medindo contratos. Em **Financeiro**, confirmado significa que o pagamento ainda aguarda liquidação. Cancelar a reserva libera o calendário, sem executar reembolsos automáticos. Em **Revisar**, confira as cobranças restantes e os valores a devolver. Depois de um repasse, trate divergências com o proprietário antes de qualquer devolução externa. Estornos parciais e disputas exigem análise manual.
-
-### Configuração do Asaas
-
-O servidor aceita variáveis do ambiente ou um arquivo local `.env` na raiz, ignorado pelo Git. Os testes automatizados usam SQLite temporário e respostas controladas, sem movimentar dinheiro. Não coloque credenciais no frontend, no Git ou no chat.
-
-```dotenv
-NOSTAY_PAYMENTS=offline
-ASAAS_API_KEY=
-ASAAS_WEBHOOK_TOKEN=
-NOSTAY_ENABLE_TRANSFERS=no
-```
-
-| Modo | Imóveis de exemplo | Imóveis cadastrados |
-| --- | --- | --- |
-| `offline` (padrão) | Simulador local | Registros externos manuais |
-| `sandbox` | Asaas Sandbox para novas operações de teste | Registros externos manuais |
-| `live` | Simulador local | Cobranças Asaas e lançamentos manuais |
-
-1. Comece em uma instalação de teste com `NOSTAY_PAYMENTS=sandbox`, uma [chave do ambiente de testes](https://docs.asaas.com/docs/sandbox) e um token de webhook aleatório de pelo menos 32 caracteres, diferente da chave. Use dados de teste. Para evitar mistura, abra uma nova reserva de exemplo, sem lançamentos anteriores.
-2. Reinicie o servidor. Cadastre uma URL HTTPS pública terminada em `/api/webhooks/asaas` com o mesmo token de autenticação. Assine [eventos de cobrança](https://docs.asaas.com/docs/webhook-para-cobrancas) e [transferência](https://docs.asaas.com/docs/webhook-para-transferencias). O sistema valida o cabeçalho `asaas-access-token`, consulta o recurso no Asaas e verifica referência e valor antes de alterar o saldo. A consulta manual também está disponível em **Gerenciar**.
-3. O checkout envia nome, e-mail e CPF ou CNPJ ao Asaas para criação do pagador. O documento não é gravado no banco local. [Pix](https://docs.asaas.com/docs/cobrancas-via-pix) usa QR Code e Pix Copia e Cola. Para [cartão](https://docs.asaas.com/reference/criar-cobranca-com-cartao-de-credito), o usuário finaliza na página hospedada do Asaas. Nunca informe cartão no cadastro da hospedagem.
-4. Antes de produção, valide o ciclo completo no Sandbox, incluindo notificações, estornos e conciliação. Configure uma instalação separada em HTTPS e credenciais de produção com as permissões necessárias para usar `live`. Evite alternar ambientes com operações em aberto. As [transferências Pix](https://docs.asaas.com/reference/transferir-para-conta-de-outra-instituicao-ou-chave-pix) dependem de habilitação explícita com `NOSTAY_ENABLE_TRANSFERS=yes`. Confira a titularidade da chave fora do sistema antes de enviar. Não há repasse automático.
-5. Em falhas de rede, consulte a referência externa antes de repetir qualquer ação. Um retorno inconclusivo mantém o movimento bloqueado para revisão. Quando faltar o ID de transferência, recupere-o no painel do Asaas e use **Consultar**. A operação só é aceita se o provedor confirmar a referência e o valor do lançamento.
+Valores são calculados em centavos. Antes de receber dinheiro real, confirme com seu contador como emitir notas e tratar a intermediação de pagamentos e repasses.
 
 ## Automações e integrações
 
@@ -123,9 +119,15 @@ NOSTAY_CRM_SECRET=
 4. Para o CRM, indique um webhook HTTPS e um segredo aleatório exclusivo de pelo menos 32 caracteres. O destino recebe POST JSON com `eventId`, `event`, `booking`, `listing`, `guest`, `name`, `email`, `arrival`, `departure`, `totalCents`, `balanceCents`, `cancelled` e, quando aplicável, `transaction`. Os eventos são `confirmed`, `changed`, `cancelled`, `payment`, `refund`, `reminder`, `checkin`, `checkout` e `survey`. Antes de processar, valide `X-Nostay-Signature` com HMAC-SHA256 sobre o corpo bruto, em hexadecimal. Descarte duplicatas por `eventId`, também enviado como `Idempotency-Key`. O CRM é uma integração operacional de saída configurada por regra, independente das preferências de mensagens. Revise esse compartilhamento antes da ativação.
 5. Para habilitar os canais configurados, defina `NOSTAY_SEND=live` e reinicie. Esse controle é independente de `NOSTAY_PAYMENTS`. O aceite do serviço não comprova entrega. Falhas temporárias elegíveis têm até três novas tentativas após 1, 5 e 30 minutos. Em **Conferir envio**, verifique o histórico do serviço antes de solicitar outra tentativa, especialmente para WhatsApp.
 
+### Avisos por e-mail e WhatsApp
+
+Em **Admin → Automações → E-mail e WhatsApp**, escolha o público (viajante, anfitrião ou financeiro), confira as prévias e edite cada regra. A fila é processada a cada minuto. Cada pessoa autoriza ou revoga os canais nas preferências do painel. Os avisos são transacionais: não use essa autorização para campanhas promocionais.
+
+Mantenha `NOSTAY_SEND=preview` até a homologação. Para e-mail, configure `RESEND_API_KEY` e `NOSTAY_FROM` com um remetente verificado. Para WhatsApp pela Meta, defina `VEMORA_WHATSAPP_PROVIDER=meta`, `META_GRAPH_VERSION`, `META_PHONE_NUMBER_ID`, `META_WHATSAPP_TOKEN` e `VEMORA_META_TEMPLATES`, um JSON que liga cada regra ao modelo aprovado em pt_BR, por exemplo `{"notice_reported_admin":"vemora_pix_em_conferencia"}`. O modelo recebe três parâmetros: título, mensagem e endereço do painel. Sem modelo, o canal fica em prévia para aquela regra. Antes de usar `live`, audite as regras, teste com destinatários autorizados e lembre que o aceite do provedor não comprova a entrega.
+
 ### Calendários iCal
 
-Em **Automações → Calendários**, selecione um imóvel. Importe um arquivo iCal 2.0 ou conecte uma URL HTTPS privada. Arquivos precisam ser substituídos manualmente. Links são consultados ao importar e depois a cada 15 minutos com o servidor ligado, independentemente da configuração de mensagens. O outro serviço controla a frequência com que lê o calendário do Nó Stay.
+Em **Automações → Calendários**, selecione um imóvel. Importe um arquivo iCal 2.0 ou conecte uma URL HTTPS privada. Arquivos precisam ser substituídos manualmente. Links são consultados ao importar e depois a cada 15 minutos com o servidor ligado, independentemente da configuração de mensagens. O outro serviço controla a frequência com que lê o calendário do Vemora Host.
 
 - Os domínios aceitos por padrão são `www.airbnb.com,www.airbnb.com.br,ical.booking.com,admin.booking.com`. Para substituir a lista, defina `NOSTAY_ICAL_HOSTS` com nomes exatos separados por vírgula. Somente endereços públicos, sem redirecionamentos. Proteja o banco, os backups e os registros do proxy, pois os links privados dão acesso à disponibilidade.
 - Até 1 MB e 2.500 eventos por fonte, com horizonte de 730 dias. Prefira eventos de dia inteiro. Para eventos com horário, vale a data escrita na origem. Uma saída em dia posterior libera a noite desse dia. Eventos no mesmo dia bloqueiam uma noite. Cancele ou remova eventos na origem para liberar datas. Eventos transparentes são ignorados. Exporte recorrências como eventos individuais.
@@ -137,6 +139,10 @@ Em **Automações → Calendários**, selecione um imóvel. Importe um arquivo i
 O banco é criado automaticamente em `%LOCALAPPDATA%\NoStay\stay.sqlite` no Windows ou `~/.local/share/NoStay/stay.sqlite` nos demais sistemas. Defina `NOSTAY_DATA` para escolher outro diretório persistente fora de `dist` e `public`. Contas, sessões, anúncios, imagens enviadas, bloqueios e reservas ficam no banco. Os exemplos são inseridos uma vez. Para fazer uma cópia, encerre o servidor e preserve o diretório de dados completo.
 
 O servidor inicia em loopback. Para hospedar externamente, use uma instância Node com armazenamento persistente, HTTPS, `SECURE_COOKIE=1` atrás de um proxy TLS que preserve o Host e backups do SQLite. O repositório não inclui dados dos usuários. Os testes usam um banco temporário independente.
+
+## Publicar
+
+Publique sempre a partir de um commit da `main` com `npm test` e `npm run build` aprovados. Em produção, defina `NOSTAY_DATA` num volume persistente, `SECURE_COOKIE=1`, `NOSTAY_PUBLIC_URL` com o domínio HTTPS, `TRUST_PROXY` conforme o proxy e `NOSTAY_MFA_KEY`. Faça cópia do diretório de dados antes de cada atualização: as migrações só acrescentam tabelas e colunas, mas a cópia permite voltar atrás.
 
 ## Fotografias
 
