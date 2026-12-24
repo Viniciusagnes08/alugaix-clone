@@ -9,6 +9,7 @@ import { rateLimit } from 'express-rate-limit';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { digest, hashPassword, matchesPassword, validOrigin } from './security.js';
+import { migrateAccountTokens } from './account-tokens.js';
 import sharp from 'sharp';
 import { stays } from './src/data.js';
 import { available, amenities, addDays, quote, todayISO, validDate } from './src/rules.js';
@@ -111,6 +112,7 @@ export function createApi(file, gateway = provider(), options = {}) {
   };
   transaction(() => {
     migrate(db);
+    migrateAccountTokens(db);
     migrateFinance(db);
     migrateAutomation(db);
     migrateCalendar(db);
