@@ -58,7 +58,7 @@ export function googleLogin({ api, db, transaction, json, authLimit, fail, sessi
       if (!(await checkPassword(existing, req.body.password))) fail('Senha incorreta.', 401);
     }
     transaction(() => {
-      if (!challenges.delete(key) || challenge.until <= Date.now()) expired();
+      if (!challenges.has(key) || challenge.until <= Date.now()) expired();
       const current = db.prepare('SELECT * FROM users WHERE email=?').get(email);
       if (current?.id !== existing?.id || current?.disabled || current?.pending || (current?.admin && !linked) ||
           current?.salt !== existing?.salt) denied();
@@ -66,7 +66,9 @@ export function googleLogin({ api, db, transaction, json, authLimit, fail, sessi
       const id = current?.id ?? db.prepare('INSERT INTO users(name,email,salt,hash) VALUES(?,?,?,?)')
         .run(name, email, randomBytes(16).toString('hex'), randomBytes(64)).lastInsertRowid;
       if (!linked) db.prepare('INSERT INTO google_accounts(subject,user) VALUES(?,?)').run(sub, id);
+      // The second factor is checked before the one-time Google challenge is spent.
       session(req, res, id);
+      challenges.delete(key);
     });
     res.json({ ok: true });
   });

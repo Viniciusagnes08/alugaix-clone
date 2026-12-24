@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import express from 'express';
+import { DatabaseSync } from 'node:sqlite';
 import { createApi } from '../api.js';
 import { addDays, todayISO } from '../src/rules.js';
 
@@ -82,9 +83,19 @@ test('contas, imóvel, fotos, disputa por datas e persistência', async (t) => {
       'data:image/jpeg;base64,' +
       readFileSync(new URL('../public/images/stay-' + n + '.jpg', import.meta.url), 'base64'),
   );
-  const { id } = await owner('listings', { ...listing, photos }, 201);
+  const created = await owner('listings', { ...listing, photos }, 201);
+  const { id } = created;
+  assert.equal(created.review, true);
+  assert.equal((await a('state')).list.some((s) => s.id === id), false);
   const saved = (await owner('state')).list.at(-1);
   assert.equal(saved.mine, true);
+  assert.equal(saved.review, true);
+  // A equipe aprova o anúncio antes de ele receber reservas.
+  const approval = new DatabaseSync(join(folder, 'test.sqlite'));
+  approval
+    .prepare("UPDATE listings SET paused=0,data=json_remove(data,'$.review') WHERE id=?")
+    .run(id);
+  approval.close();
   assert.equal(saved.photos.length, 2);
   assert.equal(saved.image, saved.photos[0]);
   assert.equal((await fetch(base + saved.image)).headers.get('content-type'), 'image/webp');

@@ -57,6 +57,11 @@ async function setup(t, options = {}) {
       id,
       Date.now() + 600000,
     );
+    db.prepare('INSERT INTO verified_emails(user,email,verified_at) VALUES(?,?,?)').run(
+      id,
+      id + '@example.test',
+      Date.now(),
+    );
     return async (body, expected = 200, route = id === 1 ? 'admin/automation' : 'guest-center') => {
       const r = await fetch(base + route, {
         method: body ? 'POST' : 'GET',

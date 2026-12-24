@@ -14,6 +14,8 @@ import { digest, hashPassword, matchesPassword, validOrigin } from './security.j
 import { migrateMfa, mfaKey, consumeMfaFactor } from './mfa-storage.js';
 import { migrateAccountTokens, issueAccountToken, consumeAccountToken } from './account-tokens.js';
 import { accountMailConfig, sendAccountMail } from './account-mail.js';
+import { installAccount } from './account.js';
+import { installContact, migrateContact } from './contact.js';
 import sharp from 'sharp';
 import { stays } from './src/data.js';
 import { available, amenities, addDays, quote, todayISO, validDate } from './src/rules.js';
@@ -103,6 +105,19 @@ export function createApi(file, gateway = null, options = {}) {
       throw e;
     }
   }
+  const env = options.env || process.env;
+  const limits = {
+    nights: Math.min(730, Math.max(1, Number(env.NOSTAY_MAX_NIGHTS) || 90)),
+    open: Math.max(1, Number(env.NOSTAY_MAX_OPEN_BOOKINGS) || 3),
+    hold: Math.max(0, Number(env.NOSTAY_HOLD_HOURS) || 0),
+  };
+  const verifiedEmail = (user) =>
+    !!db.prepare('SELECT 1 FROM verified_emails WHERE user=? AND email=?').get(user.id, user.email);
+  // When account e-mail works, publishing and booking need a confirmed address.
+  const requireVerified = (user) => {
+    if (accountMailConfig(env) && !user.admin && !verifiedEmail(user))
+      fail('Confirme seu e-mail em Minha conta antes de continuar.', 403);
+  };
   const getStay = (id) => asStay(db.prepare('SELECT * FROM listings WHERE id=?').get(id));
   const ranges = () => {
     const local = db
@@ -130,6 +145,7 @@ export function createApi(file, gateway = null, options = {}) {
     migrateNotices(db);
     migrateAutomation(db);
     migrateCalendar(db);
+    migrateContact(db);
     for (const s of stays) {
       if (getStay(s.id)) continue;
       const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
@@ -185,10 +201,25 @@ export function createApi(file, gateway = null, options = {}) {
     const mine = user
       ? db.prepare('SELECT * FROM bookings WHERE user=? ORDER BY rowid DESC').all(user.id)
       : [];
+    const scores = Object.fromEntries(
+      db
+        .prepare(
+          'SELECT b.stayId AS stay,count(*) AS n,round(avg(f.score),2) AS avg FROM feedback f JOIN bookings b ON b.id=f.booking GROUP BY b.stayId',
+        )
+        .all()
+        .map((r) => [r.stay, r]),
+    );
     const list = db
       .prepare('SELECT * FROM listings ORDER BY id')
       .all()
-      .map((row) => ({ ...asStay(row), canChat: !!row.owner, paused: !!row.paused, mine: row.owner === user?.id }));
+      .filter((row) => !JSON.parse(row.data).review || row.owner === user?.id || allowed(user, 'imoveis'))
+      .map((row) => {
+        const stay = asStay(row);
+        const real = scores[row.id];
+        // Demo listings keep illustrative scores; real listings show only guest reviews.
+        if (!stay.demo) Object.assign(stay, { rating: real?.avg || 0, reviews: real?.n || 0 });
+        return { ...stay, canChat: !!row.owner, paused: !!row.paused, mine: row.owner === user?.id };
+      });
     const blocks = user
       ? db
           .prepare(
@@ -198,7 +229,8 @@ export function createApi(file, gateway = null, options = {}) {
       : [];
     res.json({
       payments: billing.mode(),
-      user: user || null,
+      user: user ? { ...user, verified: verifiedEmail(user) } : null,
+      rules: { maxNights: limits.nights, maxOpen: limits.open, verify: !!accountMailConfig(env) },
       list,
       ranges: ranges(),
       mine,
@@ -214,7 +246,15 @@ export function createApi(file, gateway = null, options = {}) {
     limit: 30,
     message: { error: 'Muitas tentativas. Aguarde alguns minutos.' },
   });
-  api.post(['/register', '/login', '/accept'], authLimit, json, async (req, res) => {
+  const accountLimit = rateLimit({
+    windowMs: 900000,
+    limit: 8,
+    skipSuccessfulRequests: true,
+    skip: (req) => req.path !== '/login',
+    keyGenerator: (req) => 'login:' + clean(req.body?.email, 254).toLowerCase(),
+    message: { error: 'Muitas tentativas para esta conta. Aguarde 15 minutos ou recupere a senha.' },
+  });
+  api.post(['/register', '/login', '/accept'], authLimit, json, accountLimit, async (req, res) => {
     const email = clean(req.body.email, 254).toLowerCase(),
       name = clean(req.body.name, 70),
       password = req.body.password;
@@ -263,20 +303,32 @@ export function createApi(file, gateway = null, options = {}) {
     session(req, res, id);
     res.json({ ok: true });
   });
+  const mfaStep = (message) =>
+    Object.assign(new Error(message), { status: 401, extra: { mfaRequired: true } });
+  // Every sign-in path (password, invite, Google) passes the same second factor.
+  function requireMfa(req, id, now) {
+    if (!db.prepare('SELECT 1 FROM user_mfa WHERE user=? AND enabled=1').get(id)) return;
+    const key = mfaKey(env);
+    if (!key) fail('A verificação em duas etapas está temporariamente indisponível.', 503);
+    const code = String(req.body?.mfaCode || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s/g, '');
+    if (!code) throw mfaStep('Digite o código de 6 dígitos do seu aplicativo autenticador.');
+    if (!consumeMfaFactor(db, key, id, code, now))
+      throw mfaStep('Código inválido ou já usado. Digite o código mais recente.');
+  }
   function session(req, res, id) {
     const token = randomBytes(32).toString('hex'),
       ttl = 7 * 86400000;
-    transaction(() => {
+    const open = () => {
       const now = Date.now();
-      if (req.path === '/login' && db.prepare('SELECT 1 FROM user_mfa WHERE user=? AND enabled=1').get(id)) {
-        const key = mfaKey();
-        if (!key) fail('Autenticação multifator temporariamente indisponível.', 503);
-        if (!consumeMfaFactor(db, key, id, req.body?.mfaCode, now))
-          fail('Informe um código de autenticação válido.', 401);
-      }
+      requireMfa(req, id, now);
       db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(req.token, now);
       db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token), id, now + ttl);
-    });
+    };
+    if (db.isTransaction) open();
+    else transaction(open);
     res
       .cookie('nostay', token, {
         httpOnly: true,
@@ -334,9 +386,11 @@ export function createApi(file, gateway = null, options = {}) {
     db.prepare('DELETE FROM sessions WHERE token=?').run(req.token);
     res.clearCookie('nostay', { path: '/' }).json({ ok: true });
   });
+  const inbox = installContact({ api, db, transaction, fail, clean });
   api.use((req, res, next) =>
     req.account ? next() : res.status(401).json({ error: 'Entre na sua conta para continuar.' }),
   );
+  installAccount({ api, db, transaction, fail, json, limit: authLimit, clean, env });
   api.post('/sessions/revoke-all', authLimit, json, (req, res) => {
     db.prepare('DELETE FROM sessions WHERE user=?').run(req.account.id);
     res.clearCookie('nostay', { path: '/' }).json({ ok: true });
@@ -425,7 +479,7 @@ export function createApi(file, gateway = null, options = {}) {
     express.json({ limit: '256kb' }),
     billing.act,
   );
-  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount });
+  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount, inbox });
   api.use('/admin/automation', (req,res,next) => {
     if (!allowed(req.account,'automacoes')) fail('Módulo sem acesso.',403);
     next();
@@ -436,7 +490,10 @@ export function createApi(file, gateway = null, options = {}) {
     rateLimit({ limit: 15, windowMs: 600000 }),
     express.json({ limit: '18mb' }),
     async (req, res) => {
+      requireVerified(req.account);
       const listing = validateListing(req.body);
+      const reviewer = allowed(req.account, 'imoveis');
+      if (!reviewer) listing.review = true;
       if (!Array.isArray(req.body.photos) || !integer(req.body.photos.length, 1, 10))
         fail('Escolha de 1 a 10 fotos.');
       const photos = [];
@@ -449,10 +506,10 @@ export function createApi(file, gateway = null, options = {}) {
         db.prepare("UPDATE users SET marketMode='host',host=1 WHERE id=?").run(req.account.id);
         record(db, req.account.id, 'Imóvel cadastrado', listing.name);
         return db
-          .prepare('INSERT INTO listings(owner,data) VALUES(?,?)')
-          .run(req.account.id, JSON.stringify(listing)).lastInsertRowid;
+          .prepare('INSERT INTO listings(owner,data,paused) VALUES(?,?,?)')
+          .run(req.account.id, JSON.stringify(listing), reviewer ? 0 : 1).lastInsertRowid;
       });
-      res.status(201).json({ id });
+      res.status(201).json({ id, review: !reviewer });
     },
   );
   api.post('/listings/:id/calendar', json, (req, res) => {
@@ -519,13 +576,27 @@ export function createApi(file, gateway = null, options = {}) {
         asStay(db.prepare('SELECT * FROM listings WHERE id=? AND paused=0').get(stayId));
       if (!stay || !integer(guests, 1, stay.guests)) fail('Confira o imóvel e o número de hóspedes.');
       checkDates(start, end);
+      requireVerified(req.account);
       const price = quote(stay, start, end);
+      if (price.nights > limits.nights)
+        fail('Reservas pelo site vão até ' + limits.nights + ' noites. Fale com a equipe para estadias mais longas.');
+      const open = db
+        .prepare(
+          `SELECT count(*) AS n FROM bookings b WHERE b.user=? AND b.cancelled=0 AND b.arrival IS NULL AND b.end>?
+           AND NOT EXISTS (SELECT 1 FROM movements m WHERE m.booking=b.id AND m.kind='charge' AND m.state IN ('paid','confirmed'))`,
+        )
+        .get(req.account.id, todayISO()).n;
+      if (open >= limits.open)
+        fail(
+          'Você já tem ' + open + ' reservas aguardando pagamento. Pague ou cancele uma delas antes de reservar outra.',
+          429,
+        );
       if (!available(stayId, start, end, ranges()))
         fail('Estas datas acabaram de ficar indisponíveis. Escolha outro período.', 409);
       if (price.total !== total) fail('O preço mudou. Revise o novo valor.', 409);
       db.prepare(
-        'INSERT INTO bookings(id,stayId,user,start,end,guests,total) VALUES(?,?,?,?,?,?,?)',
-      ).run(id, stayId, req.account.id, start, end, guests, price.total);
+        'INSERT INTO bookings(id,stayId,user,start,end,guests,total,created) VALUES(?,?,?,?,?,?,?,?)',
+      ).run(id, stayId, req.account.id, start, end, guests, price.total, Date.now());
       record(db, req.account.id, 'Reserva pelo site', stay.name + ' · ' + id.slice(0, 8));
     });
     res.status(201).json({ id });
@@ -556,7 +627,32 @@ export function createApi(file, gateway = null, options = {}) {
             : err.type
               ? 'Dados inválidos.'
               : err.message,
+      ...(code < 500 && err.extra ? err.extra : {}),
     });
   });
-  return { api, payHosts:billing.payHosts, run: automations.run, close: () => db.close() };
+  // Optional: release unpaid site reservations after NOSTAY_HOLD_HOURS so nobody can hold a calendar for free.
+  function expireHolds() {
+    if (!limits.hold) return;
+    transaction(() => {
+      const rows = db
+        .prepare(
+          `SELECT id FROM bookings b WHERE user IS NOT NULL AND cancelled=0 AND arrival IS NULL AND created IS NOT NULL AND created<?
+           AND NOT EXISTS (SELECT 1 FROM movements m WHERE m.booking=b.id AND m.state<>'void')`,
+        )
+        .all(Date.now() - limits.hold * 3600000);
+      for (const { id } of rows) {
+        db.prepare('UPDATE bookings SET cancelled=1 WHERE id=?').run(id);
+        record(db, null, 'Reserva expirada sem pagamento', 'Reserva ' + id.slice(0, 8));
+      }
+    });
+  }
+  return {
+    api,
+    payHosts: billing.payHosts,
+    run: async () => {
+      expireHolds();
+      await automations.run();
+    },
+    close: () => db.close(),
+  };
 }

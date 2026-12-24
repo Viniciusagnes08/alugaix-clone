@@ -35,7 +35,7 @@ export function migrate(db) {
       notes: "TEXT NOT NULL DEFAULT ''",
     },
     listings: { paused: 'INTEGER NOT NULL DEFAULT 0' },
-    bookings: { arrival: 'TEXT', departure: 'TEXT' },
+    bookings: { arrival: 'TEXT', departure: 'TEXT', created: 'INTEGER' },
   };
   for (const [table, fields] of Object.entries(additions)) {
     const names = db
@@ -81,6 +81,7 @@ export function installAdmin({
   checkDates,
   integer,
   amount,
+  inbox,
 }) {
   const person = (id) =>
     Number.isSafeInteger(id) &&
@@ -134,7 +135,8 @@ export function installAdmin({
     if (u.master) {
       const profiles = db.prepare('SELECT id,name,version,grants FROM access_profiles ORDER BY canonical')
         .all().map(({grants,...row}) => ({...row,modules:JSON.parse(grants)}));
-      return res.json({ profiles, people, listings, bookings, log, cleaning, guides, conflicts });
+      return res.json({ profiles, people, listings, bookings, log, cleaning, guides, conflicts,
+        contacts: inbox ? inbox.list() : [] });
     }
     const owners = new Set(listings.map(s => s.owner));
     const directory = p => can('usuarios','hospedes') || (can('proprietarios') && (p.host || owners.has(p.id)));
@@ -156,7 +158,8 @@ export function installAdmin({
       bookings:records ? bookings.map(b => money ? b : {...b,total:undefined}) :
         can('imoveis') ? bookings.filter(b => !b.user) : [],
       log:can('atividade') ? log : [], cleaning:can('hoje') ? cleaning : [],
-      guides:can('hoje') ? guides : [], conflicts:can('hoje','reservas','ocupacao') ? conflicts : [] });
+      guides:can('hoje') ? guides : [], conflicts:can('hoje','reservas','ocupacao') ? conflicts : [],
+      contacts: inbox && can('usuarios','hospedes','proprietarios') ? inbox.list() : [] });
   });
   api.get('/host/bookings', (req,res) => {
     const rows = db.prepare(`SELECT b.id,b.stayId,b.start,b.end,b.guests,b.total,b.cancelled,b.arrival,b.departure,
@@ -175,6 +178,9 @@ export function installAdmin({
           if (!Number.isSafeInteger(id) || !db.prepare('SELECT 1 FROM listings WHERE id=? AND owner=?').get(id,actor))
             fail('Imóvel não encontrado.',404);
           if (clean(req.body.description,2500).length < 2) fail('Informe a descrição.');
+          const current = JSON.parse(db.prepare('SELECT data FROM listings WHERE id=?').get(id).data);
+          if (current.review && req.body.paused === false)
+            fail('O anúncio está em análise. A equipe publica assim que aprovar.', 409);
           payload = {...req.body,owner:actor};
         } else {
           if (!['arrival','departure','cancel'].includes(mode)) fail('Ação inválida.');
@@ -206,7 +212,7 @@ export function installAdmin({
         const access = accountAccess(db.prepare('SELECT admin,master,grants FROM users WHERE id=?').get(actor));
         const permit = key => allowed(access,key);
         if (route === 'profiles' && !access.master) fail('Somente o master pode alterar perfis.',403);
-        const rights = { profiles:['usuarios'], listings:['imoveis'], cleaning:['hoje'], bookings:['reservas'],
+        const rights = { contact:['usuarios','hospedes','proprietarios'], profiles:['usuarios'], listings:['imoveis'], cleaning:['hoje'], bookings:['reservas'],
           invite:['usuarios',req.body.host ? 'proprietarios' : 'hospedes'], people:['usuarios','hospedes','proprietarios'] };
         if (route === 'bookings' && ['arrival','departure'].includes(req.body.mode)) rights.bookings.push('hoje');
         if (!rights[route].some(permit)) fail('Módulo sem acesso.',403);
@@ -224,6 +230,7 @@ export function installAdmin({
       res.json({ ok: true, ...output });
     });
   }
+  if (inbox) mutate('contact', (b, actor) => inbox.mark(b, actor));
   mutate('profiles', (b, actor, log) => {
     const current = Number.isSafeInteger(b.id) && db.prepare('SELECT * FROM access_profiles WHERE id=?').get(b.id);
     if (b.id != null && (!current || current.version !== b.version))
@@ -367,12 +374,16 @@ export function installAdmin({
       guests: b.guests,
       description: clean(b.description, 2500),
     };
+    delete data.id;
+    const approved = !!stay.review && !b.paused;
+    if (approved) delete data.review;
     db.prepare('UPDATE listings SET data=?,owner=?,paused=? WHERE id=?').run(
       JSON.stringify(data),
       b.owner,
       +b.paused,
       b.id,
     );
+    if (approved) log('Anúncio aprovado e publicado', name + ' #' + b.id);
     log(
       'Imóvel atualizado',
       name + ' #' + b.id,
