@@ -242,8 +242,11 @@ export function createApi(file, gateway = provider(), options = {}) {
       fail('E-mail ou senha incorretos.', 401);
     const token = randomBytes(32).toString('hex'),
       ttl = 7 * 86400000;
-    db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(req.token, Date.now());
-    db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token), id, Date.now() + ttl);
+    transaction(() => {
+      const now = Date.now();
+      db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(req.token, now);
+      db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token), id, now + ttl);
+    });
     res
       .cookie('nostay', token, {
         httpOnly: true,
@@ -261,6 +264,10 @@ export function createApi(file, gateway = provider(), options = {}) {
   api.use((req, res, next) =>
     req.account ? next() : res.status(401).json({ error: 'Entre na sua conta para continuar.' }),
   );
+  api.post('/sessions/revoke-all', authLimit, json, (req, res) => {
+    db.prepare('DELETE FROM sessions WHERE user=?').run(req.account.id);
+    res.clearCookie('nostay', { path: '/' }).json({ ok: true });
+  });
   api.get('/finance', billing.view);
   api.post(
     '/finance',
