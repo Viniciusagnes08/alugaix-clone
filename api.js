@@ -7,14 +7,12 @@ import { installAdmin, migrate, record, tokenHash } from './admin.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, scrypt, timingSafeEqual, createHash, randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { digest, hashPassword, matchesPassword, validOrigin } from './security.js';
 import sharp from 'sharp';
 import { stays } from './src/data.js';
 import { available, amenities, addDays, quote, todayISO, validDate } from './src/rules.js';
 
-const derive = promisify(scrypt);
-const digest = (s) => createHash('sha256').update(s).digest('hex');
 const fail = (message, status = 400) => {
   throw Object.assign(new Error(message), { status });
 };
@@ -149,7 +147,7 @@ export function createApi(file, gateway = provider(), options = {}) {
       req.method !== 'GET' &&
       (!req.is('application/json') ||
         req.get('X-Nostay') !== '1' ||
-        (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host))
+        !validOrigin(req.headers.origin, req.headers.host))
     )
       return res.status(403).json({ error: 'Origem inválida.' });
     req.token = digest(req.headers.cookie?.match(/(?:^|;\s*)nostay=([a-f0-9]{64})(?:;|$)/)?.[1] || '');
@@ -211,7 +209,7 @@ export function createApi(file, gateway = provider(), options = {}) {
       .prepare('SELECT id,salt,hash,disabled,pending FROM users WHERE email=?')
       .get(email);
     const salt = (req.path !== '/accept' && existing?.salt) || randomBytes(16).toString('hex');
-    const hash = await derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 67108864 });
+    const hash = await hashPassword(password, salt);
     let id = existing?.id;
     if (req.path === '/accept') {
       transaction(() => {
@@ -239,7 +237,7 @@ export function createApi(file, gateway = provider(), options = {}) {
       !existing ||
       existing.pending ||
       existing.disabled ||
-      !timingSafeEqual(hash, existing.hash)
+      !matchesPassword(hash, existing.hash)
     )
       fail('E-mail ou senha incorretos.', 401);
     const token = randomBytes(32).toString('hex'),
