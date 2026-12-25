@@ -4,9 +4,11 @@ import { CalendarDays, Search, Pencil, ChevronRight } from 'lucide-react';
 import { moduleOptions, useAdmin } from './Admin';
 import { request, Modal } from './Store';
 import { money } from './data';
-import { todayISO, addDays, quote } from './rules';
+import { todayISO, addDays } from './rules';
 import { br, status } from './reports';
 import { houseOf } from './policies';
+import CouponDesk from './CouponDesk';
+import { conditions } from './PriceLines';
 import { placeName, todayAt } from './places';
 import { arrival, leaving, policyNames, policyOf } from './HouseRules';
 
@@ -539,6 +541,13 @@ function Listing({ stay }) {
       </p>
       <p>
         {arrival(houseOf(stay.house))} · {leaving(houseOf(stay.house))} · Cancelamento {policyNames[policyOf(stay)]}
+        {conditions(stay).length > 0 && (
+          <>
+            <br />
+            {conditions(stay).join(' · ')}
+          </>
+        )}
+        {stay.weekend > 0 && ' · Sexta e sábado ' + money(stay.weekend)}
         {stay.house?.note && (
           <>
             <br />
@@ -605,9 +614,25 @@ function Listing({ stay }) {
 }
 function Booking({ r, setDraft }) {
   const { data, stays } = useAdmin();
-  const [form, set] = useState(r);
-  const stay = stays[form.stayId],
-    price = stay && quote(stay, form.start, form.end);
+  const [form, set] = useState(r),
+    [price, setPrice] = useState(null);
+  const stay = stays[form.stayId];
+  // The server works out the price, because a booking may carry a coupon with limits of its own.
+  const query = stay && form.end > form.start ? new URLSearchParams({ stay: form.stayId, start: form.start, end: form.end, guests: form.guests || 1, booking: r.id || '' }).toString() : '';
+  useEffect(() => {
+    let live = true;
+    const put = (value) => {
+      setPrice(value);
+      setDraft((d) => ({ ...d, total: value?.total }));
+    };
+    if (!query) return put(null);
+    request('admin/price?' + query)
+      .then((x) => live && put(x.price))
+      .catch(() => live && put(null));
+    return () => {
+      live = false;
+    };
+  }, [query]);
   const change = (k) => (e) => {
     const v = e.target.value;
     const next = { ...form, [k]: ['start', 'end'].includes(k) ? v : Number(v) };
@@ -674,6 +699,8 @@ function Booking({ r, setDraft }) {
       {price && (
         <b>
           {price.nights} {price.nights === 1 ? 'noite' : 'noites'} · {money(price.total)}
+          {price.coupon && ' · com o cupom ' + price.coupon.code}
+          {price.nights < (stay.minNights || 1) && ' · abaixo do mínimo de ' + stay.minNights + ' noites do anúncio'}
         </b>
       )}
       <p>
@@ -912,7 +939,7 @@ export function Editor({ type, id, preset }) {
         ...draft,
         id,
         mode: id ? 'edit' : 'create',
-        total: quote(stays[draft.stayId], draft.start, draft.end)?.total,
+        total: draft.total,
       });
   }
   if (invite)
@@ -1085,4 +1112,9 @@ export function Contacts() {
       </p>
     </>
   );
+}
+
+export function Coupons() {
+  const { data, setNotice } = useAdmin();
+  return <CouponDesk path="admin/coupons" stays={data.listings.filter((s) => !s.demo)} say={setNotice} />;
 }

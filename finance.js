@@ -43,8 +43,9 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
     typeof id === 'string' &&
     db
       .prepare(
-        `SELECT b.*,c.owner,c.deposit,c.commission,c.demo,k.keep AS kept,k.side,k.rule,k.reason AS cause,k.at AS cancelledAt
-         FROM bookings b JOIN contracts c ON c.booking=b.id LEFT JOIN cancellations k ON k.booking=b.id WHERE b.id=?`,
+        `SELECT b.*,c.owner,c.deposit,c.commission,c.demo,k.keep AS kept,k.side,k.rule,k.reason AS cause,k.at AS cancelledAt,
+         CASE WHEN json_extract(q.price,'$.coupon.payer')='vemora' THEN CAST(round(json_extract(q.price,'$.coupon.value')*100) AS INTEGER) ELSE 0 END AS subsidy
+         FROM bookings b JOIN contracts c ON c.booking=b.id LEFT JOIN cancellations k ON k.booking=b.id LEFT JOIN booking_rules q ON q.booking=b.id WHERE b.id=?`,
       )
       .get(id);
   const check = (ok, message = 'Operação indisponível.', code = 409) => {
@@ -618,6 +619,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
             mode: a.mode,
             share: a.share,
             commission: a.commission,
+            subsidy: a.subsidy,
             fees: a.fees,
             received: a.received,
             paidOut: a.paidOut,

@@ -41,7 +41,7 @@ export default function MapPanel({ items, active, setActive, navigate, query, vi
         title: s.name,
         icon: L.divIcon({
           className: 'price-pin',
-          html: 'R$ ' + (quote(s, f.start, f.end)?.total ?? s.price).toLocaleString('pt-BR'),
+          html: 'R$ ' + (quote(s, f.start, f.end, { guests: f.guests || 1 })?.total ?? s.price).toLocaleString('pt-BR'),
           iconSize: [102, 32],
         }),
       });

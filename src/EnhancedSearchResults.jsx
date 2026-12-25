@@ -4,8 +4,9 @@ import { readFilters, searchURL, filterStays, formatDate } from './booking';
 import { tr } from './i18n';
 import { amenities, quote } from './rules';
 import { countryName } from './places';
+import { forgetCoupon, savedCoupon } from './coupon';
 const MapPanel = React.lazy(() => import('./SearchMap'));
-import { SlidersHorizontal, Map as MapIcon, List, X } from 'lucide-react';
+import { SlidersHorizontal, Map as MapIcon, List, TicketPercent, X } from 'lucide-react';
 function Filters({ filters, close, navigate }) {
   const [f, set] = useState(filters),
     { list, ranges } = useSite();
@@ -116,7 +117,8 @@ export default function Results({ path, navigate, Card, Link }) {
   const { list, ranges } = useSite();
   const [active, setActive] = useState(null),
     [panel, setPanel] = useState(false),
-    [visible, setVisible] = useState(false);
+    [visible, setVisible] = useState(false),
+    [coupon, setCoupon] = useState(savedCoupon);
   const f = useMemo(() => readFilters(path), [path]);
   const items = useMemo(() => filterStays(list, f, ranges), [list, ranges, f]);
   const query = path.includes('?') ? path.slice(path.indexOf('?')) : '';
@@ -143,6 +145,21 @@ export default function Results({ path, navigate, Card, Link }) {
             </Link>
           )}
         </div>
+        {coupon && (
+          <p className="coupon-kept" role="status">
+            <TicketPercent size={18} aria-hidden="true" />
+            <span>Cupom {coupon} guardado. O desconto aparece quando você escolher o imóvel e as datas.</span>
+            <button
+              aria-label={`Remover cupom ${coupon}`}
+              onClick={() => {
+                forgetCoupon();
+                setCoupon('');
+              }}
+            >
+              <X size={16} />
+            </button>
+          </p>
+        )}
         <div className="tools">
           <button onClick={() => setPanel(true)}>
             <SlidersHorizontal size={16} />
@@ -208,7 +225,7 @@ export default function Results({ path, navigate, Card, Link }) {
                 stay={s}
                 navigate={navigate}
                 query={query}
-                price={quote(s, f.start, f.end)}
+                price={quote(s, f.start, f.end, { guests: f.guests || 1 })}
                 active={active === s.id}
                 onHover={setActive}
               />

@@ -21,6 +21,7 @@ import { installAccount } from './account.js';
 import { installContact, migrateContact } from './contact.js';
 import { migrateSite, siteRules } from './site-rules.js';
 import { cancellations, migrateCancellations } from './cancellations.js';
+import { coupons as createCoupons, migrateCoupons } from './coupons.js';
 import { houseHours, houseOf, policies } from './src/policies.js';
 import { countries, countryOf, todayAt } from './src/places.js';
 import tzlookup from '@photostructure/tz-lookup';
@@ -28,7 +29,7 @@ import sharp from 'sharp';
 import { stays } from './src/data.js';
 import { withSamplePhotos } from './sample-photos.js';
 import { geocoder } from './geo.js';
-import { available, amenities, addDays, quote, todayISO, validDate } from './src/rules.js';
+import { available, amenities, addDays, minStay, quote, todayISO, validDate } from './src/rules.js';
 
 const fail = (message, status = 400) => {
   throw Object.assign(new Error(message), { status });
@@ -68,6 +69,11 @@ function validateListing(b) {
   if (!countries.includes(b.country)) fail('Escolha o país do imóvel.');
   if (!Array.isArray(b.features) || !b.features.every((x) => amenities.includes(x)))
     fail('Confira as comodidades.');
+  const { weekend = 0, weekly = 0, monthly = 0, minNights = 1, extra = null } = b;
+  if (!amount(weekend)) fail('Confira o preço de fim de semana.');
+  if (!integer(weekly, 0, 60) || !integer(monthly, 0, 60) || (monthly && monthly < weekly)) fail('Os descontos vão de 0 a 60%, e o de 28 noites não pode ser menor que o de 7.');
+  if (!integer(minNights, 1, 60)) fail('O mínimo de noites vai de 1 a 60.');
+  if (extra && (!integer(extra.after, 1, listing.guests) || !amount(extra.fee))) fail('Confira o valor por hóspede extra.');
   const cancellation = b.cancellation ?? 'flexible';
   if (!Object.hasOwn(policies, cancellation)) fail('Escolha uma política de cancelamento.');
   return {
@@ -80,6 +86,11 @@ function validateListing(b) {
     timezone: tzlookup(b.lat, b.lng),
     price: b.price,
     cleaning: b.cleaning,
+    weekend,
+    weekly,
+    monthly,
+    minNights,
+    extra: extra?.fee ? { after: extra.after, fee: extra.fee } : null,
     features: b.features,
     rates: {},
     rating: 0,
@@ -182,6 +193,7 @@ export function createApi(file, gateway = null, options = {}) {
     migrateCampaigns(db);
     migrateSite(db);
     migrateCancellations(db);
+    migrateCoupons(db);
     for (const s of stays) {
       if (getStay(s.id)) continue;
       const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
@@ -227,6 +239,7 @@ export function createApi(file, gateway = null, options = {}) {
     reauth: (req) => requireMfa(req, req.account.id, Date.now()),
   });
   const site = siteRules({ db, transaction, fail, json: express.json({ limit: '300kb' }), clean, clock: options.clock });
+  const coupons = createCoupons({ db, transaction, fail, json: express.json({ limit: '8kb' }), amount, integer, clock: options.clock });
   const ending = cancellations({ db, fail, billing, withdrawal: site.withdrawal, clock: options.clock });
   if(gateway?.webhook)api.post(gateway.webhook, express.json({ limit: '1mb' }), billing.webhook);
   api.use((req, res, next) => {
@@ -262,7 +275,7 @@ export function createApi(file, gateway = null, options = {}) {
     const user = req.account;
     const mine = user
       ? db.prepare('SELECT b.*,q.policy,q.house,q.zone,q.price FROM bookings b LEFT JOIN booking_rules q ON q.booking=b.id WHERE b.user=? ORDER BY b.rowid DESC').all(user.id)
-          .map((r) => ({ ...r, house: houseOf(JSON.parse(r.house || '{}')), price: r.price && JSON.parse(r.price) }))
+          .map((r) => ({ ...r, house: houseOf(JSON.parse(r.house || '{}')), price: r.price && coupons.open(JSON.parse(r.price)) }))
       : [];
     const scores = Object.fromEntries(
       db
@@ -453,6 +466,15 @@ export function createApi(file, gateway = null, options = {}) {
   });
   const inbox = installContact({ api, db, transaction, fail, clean });
   site.open(api);
+  // The price with a coupon is always worked out here, because its limits are not public.
+  api.get('/coupons/check', rateLimit({ windowMs: 600000, limit: 60, message: { error: 'Muitas tentativas. Aguarde alguns minutos.' } }), (req, res) => {
+    const q = req.query,
+      row = db.prepare('SELECT * FROM listings WHERE id=? AND paused=0').get(Number(q.stay) || 0),
+      guests = Number(q.guests);
+    const stay = asStay(row);
+    if (!stay || !integer(guests, 1, stay.guests) || !validDate(q.start) || !validDate(q.end)) fail('Escolha as datas e os hóspedes antes de usar o cupom.');
+    res.json({ price: coupons.open(coupons.price(stay, row.owner, { start: q.start, end: q.end, guests, code: clean(q.code, 30) || '-', user: req.account?.id })) });
+  });
   api.use((req, res, next) =>
     req.account ? next() : res.status(401).json({ error: 'Entre na sua conta para continuar.' }),
   );
@@ -544,13 +566,15 @@ export function createApi(file, gateway = null, options = {}) {
     express.json({ limit: '256kb' }),
     billing.act,
   );
-  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount, inbox, ending, dayAt });
+  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount, inbox, ending, dayAt, coupons });
   site.manage(api);
+  coupons.desk(api, '/admin/coupons', (u) => allowed(u, 'financeiro') || fail('Módulo sem acesso.', 403), () => null);
+  coupons.desk(api, '/host/coupons', (u) => db.prepare('SELECT 1 FROM listings WHERE owner=?').get(u.id) || fail('Cadastre um imóvel antes de criar cupons.', 403), (u) => u.id);
   api.use('/admin/automation', (req,res,next) => {
     if (!allowed(req.account,'automacoes')) fail('Módulo sem acesso.',403);
     next();
   });
-  const campaigns = createCampaigns({ db, transaction, fail, channels, clock: options.clock || Date.now });
+  const campaigns = createCampaigns({ db, transaction, fail, channels, coupons, clock: options.clock || Date.now });
   const automations = automation({ api, db, transaction, fail, ...options, channels, campaigns });
   const findPlace = geocoder({ agent: 'VemoraHost/1.0 (' + (env.NOSTAY_PUBLIC_URL || 'local') + ')', ...options.geo });
   api.get('/places', rateLimit({ limit: 40, windowMs: 600000 }), async (req, res) => {
@@ -658,6 +682,7 @@ export function createApi(file, gateway = null, options = {}) {
         moved && 'Localização',
         JSON.stringify(paths) !== JSON.stringify(before.photos) && 'Fotos',
         fields.price !== stay.price && 'Diária',
+        ['weekend', 'weekly', 'monthly', 'minNights', 'extra'].some((k) => JSON.stringify(fields[k] || null) !== JSON.stringify(stay[k] || null)) && 'Condições de preço',
         (fields.name !== stay.name || fields.description !== stay.description) && 'Textos',
         fields.cancellation !== (stay.cancellation || 'flexible') && 'Política de cancelamento',
         JSON.stringify(houseOf(fields.house)) !== JSON.stringify(houseOf(stay.house)) && 'Regras da casa',
@@ -723,16 +748,16 @@ export function createApi(file, gateway = null, options = {}) {
     res.json({ ok: true });
   });
   api.post('/bookings', json, (req, res) => {
-    const { stayId, start, end, guests, total } = req.body;
+    const { stayId, start, end, guests, total, coupon } = req.body;
     const id = randomUUID();
     transaction(() => {
-      const stay =
-        integer(stayId, 1, Number.MAX_SAFE_INTEGER) &&
-        asStay(db.prepare('SELECT * FROM listings WHERE id=? AND paused=0').get(stayId));
+      const row = integer(stayId, 1, Number.MAX_SAFE_INTEGER) && db.prepare('SELECT * FROM listings WHERE id=? AND paused=0').get(stayId),
+        stay = row && asStay(row);
       if (!stay || !integer(guests, 1, stay.guests)) fail('Confira o imóvel e o número de hóspedes.');
       checkDates(start, end, dayAt(stay));
       requireVerified(req.account);
-      const price = quote(stay, start, end);
+      const price = coupons.price(stay, row.owner, { start, end, guests, code: coupon, user: req.account.id });
+      if (price.nights < minStay(stay)) fail('Este imóvel aceita estadias a partir de ' + minStay(stay) + ' noites.');
       if (price.nights > limits.nights)
         fail('Reservas pelo site vão até ' + limits.nights + ' noites. Fale com a equipe para estadias mais longas.');
       const open = db
@@ -753,6 +778,7 @@ export function createApi(file, gateway = null, options = {}) {
         'INSERT INTO bookings(id,stayId,user,start,end,guests,total,created) VALUES(?,?,?,?,?,?,?,?)',
       ).run(id, stayId, req.account.id, start, end, guests, price.total, Date.now());
       ending.keepPrice(id, price);
+      if (price.coupon) coupons.use(id, req.account.id, coupon);
       site.agree(req.account.id, req.body.terms, 'booking', id);
       record(db, req.account.id, 'Reserva pelo site', stay.name + ' · ' + id.slice(0, 8));
     });

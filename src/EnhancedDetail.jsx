@@ -4,30 +4,19 @@ import { loginFor } from './Account';
 import BookingCalendar from './BookingCalendar';
 import { money } from './data';
 import { Approx, CurrencyNote } from './Currency';
-import { amenities, quote, available, addDays } from './rules';
+import { amenities, quote, available, addDays, minStay } from './rules';
+import PriceLines, { conditions } from './PriceLines';
 import { placeName, todayAt } from './places';
 import { readFilters, formatDate, searchURL, saveRequest, readRequests } from './booking';
 import { ArrowLeft, Share2, Check, CalendarDays, UsersRound, Star, MessageCircle } from 'lucide-react';
 import { Gallery, SectionNav, Facts, Highlights, Amenities, Location, Assurances } from './DetailParts';
 import { GoodToKnow, policyNames, policyOf } from './HouseRules';
+import { forgetCoupon, saveCoupon, savedCoupon } from './coupon';
 function Total({ price, stay }) {
   if (!price) return null;
   return (
     <div className="bill">
-      <div>
-        <span>
-          {price.nights} {price.nights === 1 ? 'noite' : 'noites'}
-          {price.subtotal === stay.price * price.nights
-            ? ' × ' + money(stay.price)
-            : ' · tarifas do período'}
-        </span>
-        {money(price.subtotal)}
-      </div>
-      {price.cleaning > 0 && (
-        <div>
-          Limpeza<span>{money(price.cleaning)}</span>
-        </div>
-      )}
+      <PriceLines price={price} nightly={stay.price} />
       <div>
         <b>Total</b>
         <b>{money(price.total)}</b>
@@ -37,6 +26,69 @@ function Total({ price, stay }) {
       </div>
       <CurrencyNote />
     </div>
+  );
+}
+function Coupon({ stay, start, end, guests, coupon, setCoupon }) {
+  const [open, setOpen] = useState(false),
+    [error, setError] = useState('');
+  const code = coupon?.code,
+    key = [stay.id, start, end, guests, code].join();
+  useEffect(() => {
+    if (!code || coupon.key === key) return;
+    let live = true;
+    const query = new URLSearchParams({ code, stay: stay.id, start, end, guests });
+    request('coupons/check?' + query)
+      .then(({ price }) => {
+        if (!live) return;
+        setError('');
+        setCoupon({ code: price.coupon.code, key: [stay.id, start, end, guests, price.coupon.code].join(), price });
+      })
+      .catch((e) => {
+        if (!live) return;
+        setError(e.message);
+        setCoupon({ code, key, price: null });
+      });
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  const drop = () => {
+    forgetCoupon();
+    setCoupon(null);
+    setError('');
+    setOpen(false);
+  };
+  if (coupon?.price && coupon.key === key)
+    return (
+      <button type="button" className="coupon-link" onClick={drop}>
+        Remover cupom {code}
+      </button>
+    );
+  if (!open && !error)
+    return (
+      <button type="button" className="coupon-link" onClick={() => setOpen(true)}>
+        Tenho um cupom
+      </button>
+    );
+  return (
+    <form
+      className="coupon-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const next = String(new FormData(e.currentTarget).get('code')).trim().toUpperCase();
+        if (!next) return drop();
+        saveCoupon(next);
+        setError('');
+        setCoupon({ code: next });
+      }}
+    >
+      <label>
+        <span>Código do cupom</span>
+        <input key={code} name="code" maxLength={20} autoComplete="off" autoCapitalize="characters" spellCheck="false" defaultValue={code} autoFocus={open} />
+      </label>
+      <button>Aplicar</button>
+      {error && <p role="alert">{error}</p>}
+    </form>
   );
 }
 export default function Detail({ id, path, navigate, Card }) {
@@ -50,6 +102,7 @@ export default function Detail({ id, path, navigate, Card }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [copied, setCopied] = useState(false);
+  const [coupon, setCoupon] = useState(() => (savedCoupon() ? { code: savedCoupon() } : null));
   const book = useRef();
   useEffect(() => {
     if (stay && new URLSearchParams(location.search).has('revisar')) {
@@ -64,7 +117,9 @@ export default function Detail({ id, path, navigate, Card }) {
         <a href="/buscar">Voltar à busca</a>
       </main>
     );
-  const price = quote(stay, start, end),
+  const plain = quote(stay, start, end, { guests }),
+    price = coupon?.price && coupon.key === [stay.id, start, end, guests, coupon.code].join() ? coupon.price : plain,
+    short = !!plain && plain.nights < minStay(stay),
     today = todayAt(stay);
   const saved = mine.find(
     (r) => r.stayId === stay.id && !r.cancelled && r.start === start && r.end === end,
@@ -74,7 +129,7 @@ export default function Detail({ id, path, navigate, Card }) {
   );
   const free =
     !stay.paused && price && end <= addDays(today, 730) && available(stay.id, start, end, ranges, today);
-  const valid = free && guests <= stay.guests;
+  const valid = free && !short && guests <= stay.guests;
   const href = '/imovel/' + stay.id + searchURL({ ...initial, start, end, guests }).slice(7);
   const close = () => setPanel('');
   const open = (mode) => {
@@ -87,6 +142,8 @@ export default function Detail({ id, path, navigate, Card }) {
       ? 'Buscar outras estadias'
       : !free
         ? 'Escolher datas'
+        : short
+          ? 'Mudar datas'
         : guests > stay.guests
           ? 'Ajustar hóspedes'
           : 'Revisar reserva';
@@ -95,7 +152,7 @@ export default function Detail({ id, path, navigate, Card }) {
       ? navigate('/viagens')
       : stay.paused
         ? navigate('/buscar')
-        : !free
+        : !free || short
           ? open('in')
           : !valid
             ? open('people')
@@ -104,7 +161,8 @@ export default function Detail({ id, path, navigate, Card }) {
     if (!user) return navigate(loginFor(href + '&revisar=1'));
     setBusy(true);
     try {
-      const row = await request('bookings', { stayId: stay.id, start, end, guests, total: price.total, terms });
+      const row = await request('bookings', { stayId: stay.id, start, end, guests, total: price.total, terms, coupon: price.coupon?.code });
+      forgetCoupon();
       await refresh();
       navigate('/pagar/' + row.id + '?nova=1');
     } catch (e) {
@@ -226,10 +284,18 @@ export default function Detail({ id, path, navigate, Card }) {
               <p className="section-lead">
                 {price ? formatDate(start) + ' a ' + formatDate(end) : 'O valor de cada noite aparece no próprio dia.'}
               </p>
+              {conditions(stay).length > 0 && (
+                <ul className="price-terms">
+                  {conditions(stay).map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              )}
               <BookingCalendar
                 inline
                 key={start + end}
                 stay={stay}
+                guests={guests}
                 start={start}
                 end={end}
                 onChange={(a, b) => {
@@ -294,8 +360,13 @@ export default function Detail({ id, path, navigate, Card }) {
             <p role="alert">Período indisponível. Escolha outras datas.</p>
           ) : guests > stay.guests ? (
             <p role="alert">Máximo de {stay.guests} hóspedes.</p>
+          ) : short ? (
+            <p role="alert">A estadia mínima aqui é de {minStay(stay)} noites.</p>
           ) : (
-            <Total price={price} stay={stay} />
+            <>
+              <Total price={price} stay={stay} />
+              {price && <Coupon {...{ stay, start, end, guests, coupon, setCoupon }} />}
+            </>
           )}
           <button className="black-button booking-button" onClick={proceed}>
             {cta}
@@ -315,7 +386,7 @@ export default function Detail({ id, path, navigate, Card }) {
                 stay={s}
                 navigate={navigate}
                 query={searchURL({ features: [], start, end, guests }).slice(7)}
-                price={quote(s, start, end)}
+                price={quote(s, start, end, { guests })}
               />
             ))}
           </div>
@@ -337,6 +408,7 @@ export default function Detail({ id, path, navigate, Card }) {
       {['in', 'out'].includes(panel) && (
         <BookingCalendar
           stay={stay}
+          guests={guests}
           checkout={panel === 'out'}
           start={start}
           end={end}

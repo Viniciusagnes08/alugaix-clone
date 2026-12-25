@@ -84,6 +84,7 @@ export function installAdmin({
   inbox,
   ending,
   dayAt,
+  coupons,
 }) {
   const person = (id) =>
     Number.isSafeInteger(id) &&
@@ -118,7 +119,7 @@ export function installAdmin({
     const u = req.account;
     const can = (...keys) => keys.some(key => allowed(u, key));
     const page = req.query.module;
-    if (page !== undefined && !(page === 'contatos' ? can('usuarios', 'hospedes', 'proprietarios') : allowed(u, page))) fail('Módulo sem acesso.', 403);
+    if (page !== undefined && !(page === 'contatos' ? can('usuarios', 'hospedes', 'proprietarios') : page === 'cupons' ? can('financeiro') : allowed(u, page))) fail('Módulo sem acesso.', 403);
     const people = db
       .prepare('SELECT id,name,email,phone,notes,disabled,admin,host,pending,master,grants,profileId FROM users ORDER BY name')
       .all().map(accountAccess);
@@ -171,6 +172,12 @@ export function installAdmin({
     if (!allowed(req.account, 'reservas')) fail('Módulo sem acesso.', 403);
     const look = ending.outcome(req.params.id);
     res.json({ ...look, byRule: look.refund, refund: look.paid });
+  });
+  api.get('/admin/price', (req, res) => {
+    if (!allowed(req.account, 'reservas')) fail('Módulo sem acesso.', 403);
+    const { start, end, booking } = req.query,
+      stay = asStay(db.prepare('SELECT * FROM listings WHERE id=?').get(Number(req.query.stay) || 0));
+    res.json({ price: (stay && quote(stay, start, end, { guests: Number(req.query.guests) || 1, coupon: coupons.kept(booking) })) || null });
   });
   api.get('/host/bookings', (req,res) => {
     const rows = db.prepare(`SELECT b.id,b.stayId,b.start,b.end,b.guests,b.total,b.cancelled,b.arrival,b.departure,
@@ -482,7 +489,7 @@ export function installAdmin({
       !available(stayId, start, end, periods, local)
     )
       fail('Há noites indisponíveis neste período.', 409);
-    const price = quote(stay, start, end);
+    const price = quote(stay, start, end, { guests, coupon: coupons.kept(r?.id) });
     if (price.total !== total) fail('O preço mudou. Atualize o painel.', 409);
     const id = r?.id || randomUUID();
     if (r)

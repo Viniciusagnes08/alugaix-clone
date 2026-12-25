@@ -13,7 +13,7 @@ const plainCalls = /^(request|getItem|setItem|removeItem|querySelector|querySele
 const words = (s) => /[A-Za-zÀ-ÿ]{2}|(^|[ }])a([ {]|$)/.test(s);
 const units = /^ ?(\/ noite|noites?|hóspedes?|quarto|cama|banheiro|pessoas?|estadias?)$/;
 // A literal reads as visible text when it has spaces, accents or a capital first letter.
-const visible = (s) => units.test(s) || s === ' a ' || words(s) && !/^[A-Z]\w+\/[A-Z]/.test(s) && !/^(https?:|\/\S|#|\.\S|data:)/.test(s.trim()) && (/^[\s(“"]*[A-ZÀ-Ý][a-zà-ÿ]/.test(s) || /[à-ÿ]/i.test(s) || /[a-z] [a-zà-ÿ(]/i.test(s) || /^ [a-z]{3,}|^[a-z]{3,} $/.test(s));
+const visible = (s) => units.test(s) || s === ' a ' || words(s) && !/^[A-Z]\w+\/[A-Z]/.test(s) && !/^(https?:|\/\S|#|\.\S|data:)/.test(s.trim()) && (/^[\s(“"]*[A-ZÀ-Ý][a-zà-ÿ]/.test(s) || /[à-ÿ]/i.test(s) || /[a-z] [a-zà-ÿ(]/i.test(s) || /^ [a-z]{3,}|^[a-z]{3,} $|^\d+ [a-z]{3,}/.test(s));
 
 export function jsxText(raw) {
   const lines = raw.split(/\r\n|\n|\r/);

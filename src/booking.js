@@ -1,4 +1,4 @@
-import { available, normalize, nightsBetween, quote, addDays, todayISO } from './rules.js';
+import { available, minStay, normalize, nightsBetween, quote, addDays, todayISO } from './rules.js';
 import { countries, countryName, countryOf, todayAt } from './places.js';
 export { available, todayISO, addDays, nightsBetween } from './rules.js';
 const STORAGE_KEY = 'nostay-demo-requests-v1';
@@ -99,7 +99,7 @@ export function searchURL(f) {
 export function filterStays(list, f, rows = [], today) {
   if (f.start && f.end > addDays(today || todayISO(), 730)) return [];
   const terms = normalize(f.query).split(/\s+/);
-  const cost = (s) => quote(s, f.start, f.end)?.total ?? s.price;
+  const cost = (s) => quote(s, f.start, f.end, { guests: f.guests || 1 })?.total ?? s.price;
   const out = list.filter((s) => {
     if(s.paused)return false;
     const title = normalize([s.name, s.city, s.area, countryName(countryOf(s))].join(' '));
@@ -114,7 +114,7 @@ export function filterStays(list, f, rows = [], today) {
       (!f.min || s.price >= Number(f.min)) &&
       (!f.max || s.price <= Number(f.max)) &&
       (!f.features?.length || f.features.every((x) => s.features.includes(x))) &&
-      (!f.start || (available(s.id, f.start, f.end, rows, today || todayAt(s)) && !!quote(s, f.start, f.end)))
+      (!f.start || (available(s.id, f.start, f.end, rows, today || todayAt(s)) && nightsBetween(f.start, f.end) >= minStay(s)))
     );
   });
   if (f.order === 'menor' || f.order === 'maior')

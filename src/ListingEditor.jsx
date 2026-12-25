@@ -22,7 +22,8 @@ import { Amenities, Facts, Gallery, amenityIcon } from './DetailParts';
 import PhotoPicker, { photoMin } from './PhotoPicker';
 import { clearDraft, readDraft, saveDraft } from './drafts';
 import { request, useSite } from './Store';
-import { amenities } from './rules';
+import { addDays, amenities, quote } from './rules';
+import PriceLines, { conditions } from './PriceLines';
 import { hourText, houseDefaults, houseHours, houseOf, policies } from './policies';
 import { HouseList, afterLine, freeLine, policyNames } from './HouseRules';
 import { money } from './data';
@@ -52,6 +53,12 @@ const blank = {
   features: [],
   price: '',
   cleaning: '',
+  weekend: '',
+  extraFee: '',
+  extraAfter: 2,
+  weekly: '',
+  monthly: '',
+  minNights: 1,
   point: null,
   country: '',
   cancellation: 'flexible',
@@ -69,6 +76,14 @@ export const value = (text) => {
   const n = Number((whole || '0').replace(/[.,]/g, '') + '.' + (cents || '0'));
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
 };
+
+const prices = (form) => ({
+  weekend: value(form.weekend || 0),
+  weekly: Number(form.weekly || 0),
+  monthly: Number(form.monthly || 0),
+  minNights: form.minNights,
+  extra: value(form.extraFee || 0) > 0 ? { after: Math.min(form.extraAfter, form.guests), fee: value(form.extraFee) } : null,
+});
 
 // What is still missing in each step. An empty answer means the step is done.
 function gaps(form, photos, minimum) {
@@ -99,7 +114,11 @@ function gaps(form, photos, minimum) {
         ? 'Informe o valor da diária.'
         : !(cleaning >= 0) || cleaning > 100000
           ? 'Confira a taxa de limpeza.'
-          : '',
+          : Number(form.weekly || 0) > 60 || Number(form.monthly || 0) > 60
+            ? 'Os descontos vão até 60%.'
+            : form.monthly && Number(form.monthly) < Number(form.weekly || 0)
+              ? 'O desconto de 28 noites não pode ser menor que o de 7.'
+              : '',
     regras: form.house.until && form.house.until <= form.house.checkin ? 'O horário final da entrada deve ser depois do inicial.' : '',
     revisao: '',
   };
@@ -123,6 +142,34 @@ function Stepper({ label, hint, name, form, change, max }) {
         </button>
       </div>
     </div>
+  );
+}
+
+function Money({ label, name, form, change }) {
+  return (
+    <label>
+      <span>{label}</span>
+      <div>
+        <i>R$</i>
+        <input
+          inputMode="decimal"
+          value={form[name]}
+          placeholder="0,00"
+          onChange={(e) => change({ [name]: e.target.value.replace(/[^\d.,]/g, '').slice(0, 10) })}
+        />
+      </div>
+    </label>
+  );
+}
+function Percent({ label, name, form, change }) {
+  return (
+    <label>
+      <span>{label}</span>
+      <div className="ed-percent">
+        <input inputMode="numeric" value={form[name]} placeholder="0" onChange={(e) => change({ [name]: e.target.value.replace(/\D/g, '').slice(0, 2) })} />
+        <i>%</i>
+      </div>
+    </label>
   );
 }
 
@@ -232,6 +279,10 @@ function Editor({ stay, navigate, back, user }) {
           ...stay.source,
           price: String(stay.price),
           cleaning: String(stay.cleaning),
+          ...Object.fromEntries(['weekend', 'weekly', 'monthly'].map((k) => [k, stay[k] ? String(stay[k]) : ''])),
+          minNights: stay.minNights || 1,
+          extraFee: stay.extra ? String(stay.extra.fee) : '',
+          extraAfter: stay.extra?.after || Math.min(2, stay.guests),
           point: [stay.lat, stay.lng],
           country: countryOf(stay),
           house: houseOf(stay.house),
@@ -332,12 +383,13 @@ function Editor({ stay, navigate, back, user }) {
     if (busy) return;
     setBusy(true);
     setError('');
-    const { point, ...rest } = form;
+    const { point, extraFee, extraAfter, ...rest } = form;
     try {
       const done = await request(stay ? 'listings/' + stay.id : 'listings', {
         ...rest,
         price: value(form.price),
         cleaning: value(form.cleaning || 0),
+        ...prices(form),
         photos: photos.map((p) => p.url),
         lat: point[0],
         lng: point[1],
@@ -365,7 +417,8 @@ function Editor({ stay, navigate, back, user }) {
       Math.abs(form.point[0] - stay.lat) > 0.02 ||
       Math.abs(form.point[1] - stay.lng) > 0.02);
   const alert = tried[key] && missing[key];
-  const total = value(form.price) * 3 + value(form.cleaning || 0);
+  // One week from a Friday shows the weekend price and the weekly discount at work.
+  const sample = value(form.price) > 0 && quote({ price: value(form.price), cleaning: value(form.cleaning || 0), rates: {}, ...prices(form) }, '2027-01-01', addDays('2027-01-01', Math.max(form.minNights, form.weekly ? 7 : 3)), { guests: form.guests });
   const tips = [
     [photos.length >= photoMin, 'Pelo menos 5 fotos'],
     [form.description.trim().length >= 200, 'Descrição com mais de 200 letras'],
@@ -536,44 +589,32 @@ function Editor({ stay, navigate, back, user }) {
               <h2>Quanto custa ficar aí?</h2>
               <p className="ed-lead">Você muda quando quiser e pode definir valores especiais por data no calendário.</p>
               <div className="ed-pair ed-money">
-                <label>
-                  <span>Diária</span>
-                  <div>
-                    <i>R$</i>
-                    <input
-                      inputMode="decimal"
-                      value={form.price}
-                      placeholder="0,00"
-                      onChange={(e) => change({ price: e.target.value.replace(/[^\d.,]/g, '').slice(0, 10) })}
-                    />
-                  </div>
-                </label>
-                <label>
-                  <span>Taxa de limpeza por estadia</span>
-                  <div>
-                    <i>R$</i>
-                    <input
-                      inputMode="decimal"
-                      value={form.cleaning}
-                      placeholder="0,00"
-                      onChange={(e) => change({ cleaning: e.target.value.replace(/[^\d.,]/g, '').slice(0, 9) })}
-                    />
-                  </div>
-                </label>
+                <Money label="Diária" name="price" form={form} change={change} />
+                <Money label="Taxa de limpeza por estadia" name="cleaning" form={form} change={change} />
               </div>
-              {value(form.price) > 0 && total > 0 && (
+              <h3>Opcional</h3>
+              <p className="hint">Deixe em branco o que não usar.</p>
+              <div className="ed-pair ed-small">
+                <Money label="Diária de sexta e sábado" name="weekend" form={form} change={change} />
+                <Money label="Por hóspede extra, por noite" name="extraFee" form={form} change={change} />
+                <Percent label="Desconto a partir de 7 noites" name="weekly" form={form} change={change} />
+                <Percent label="Desconto a partir de 28 noites" name="monthly" form={form} change={change} />
+              </div>
+              <div className="ed-steppers">
+                <Stepper label="Mínimo de noites" hint="Estadias menores não aparecem para reserva" name="minNights" max={60} {...{ form, change }} />
+                {value(form.extraFee) > 0 && (
+                  <Stepper label="Hóspedes incluídos na diária" hint="Acima disso, vale o preço por hóspede extra" name="extraAfter" max={form.guests} {...{ form, change }} />
+                )}
+              </div>
+              {sample && (
                 <dl className="ed-bill">
+                  <dt className="ed-bill-title">
+                    Exemplo: {sample.nights} noites a partir de sexta, {form.guests === 1 ? '1 hóspede' : `${form.guests} hóspedes`}
+                  </dt>
+                  <PriceLines price={sample} />
                   <div>
-                    <dt>{money(value(form.price))} × 3 noites</dt>
-                    <dd>{money(value(form.price) * 3)}</dd>
-                  </div>
-                  <div>
-                    <dt>Limpeza</dt>
-                    <dd>{money(value(form.cleaning || 0))}</dd>
-                  </div>
-                  <div>
-                    <dt>O viajante paga por 3 noites</dt>
-                    <dd>{money(total)}</dd>
+                    <dt>O viajante paga</dt>
+                    <dd>{money(sample.total)}</dd>
                   </div>
                 </dl>
               )}
@@ -653,6 +694,9 @@ function Editor({ stay, navigate, back, user }) {
                 <div className="ed-rules">
                   <HouseList house={form.house} pets={form.features.includes('Aceita pets')} />
                   <p>{freeLine(form.cancellation)}.</p>
+                  {conditions({ ...prices(form) }).map((text) => (
+                    <p key={text}>{text}</p>
+                  ))}
                 </div>
               </article>
               {!stay && (

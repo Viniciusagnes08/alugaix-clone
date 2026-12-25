@@ -133,3 +133,7 @@ body:has(.co, .co-receipt) .payment-notice { display: none; }
 .co-card { background: var(--sand); border-radius: 20px; padding: 26px; margin: 22px 0; }
 .co-card strong { font: 500 38px/1.1 var(--font-display); color: var(--lake); }
 .co-card p { margin: 10px 0 18px; color: var(--ink-2); max-width: 52ch; }
+.co-side .co-lines { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.co-side .co-lines > div { display: flex; justify-content: space-between; gap: 16px; padding: 0; border: 0; color: var(--ink-2); font-size: 15px; }
+.co-side .co-lines > div span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.co-side .co-lines .less { color: var(--ok); }

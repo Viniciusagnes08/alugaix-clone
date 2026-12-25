@@ -19,7 +19,7 @@ export function migrateCampaigns(db) {
     state TEXT NOT NULL,due INTEGER,note TEXT NOT NULL DEFAULT '',actor INTEGER REFERENCES users,created INTEGER NOT NULL,updated INTEGER NOT NULL);`);
 }
 
-export function campaigns({ db, transaction, fail, channels, clock }) {
+export function campaigns({ db, transaction, fail, channels, coupons, clock }) {
   const check = (ok, message, code = 400) => ok || fail(message, code);
   const find = (id) => {
     const c = typeof id === 'string' && db.prepare('SELECT * FROM campaigns WHERE id=?').get(id);
@@ -36,10 +36,17 @@ export function campaigns({ db, transaction, fail, channels, clock }) {
       .map((u) => u.id);
   }
   const key = (id) => 'campaign:' + id;
+  // The coupon travels in the link, so the site applies it by itself.
+  const target = ({ path, coupon }) => {
+    if (!coupon || !path.startsWith('/')) return path;
+    const [page, hash] = path.split('#');
+    return page + (page.includes('?') ? '&' : '?') + 'cupom=' + coupon + (hash ? '#' + hash : '');
+  };
+  const expired = (c) => c.data.coupon && !coupons.valid(c.data.coupon);
   const link = (path) => (/^https:/.test(path) ? path : channels.base + path);
   const versions = (c) => languages.filter((l) => c.data[l]?.text);
   const build = (c, lang) =>
-    buildTemplate({ kind: 'oferta', lang, title: c.data[lang].title, text: c.data[lang].text, samples: samples[lang], button: c.data[lang].button, url: c.data.path ? link(c.data.path) : '', footer: footer[lang], category: 'MARKETING' });
+    buildTemplate({ kind: 'oferta', lang, title: c.data[lang].title, text: c.data[lang].text, samples: { ...samples[lang], cupom: c.data.coupon || '' }, button: c.data[lang].button, url: c.data.path ? link(target(c.data)) : '', footer: footer[lang], category: 'MARKETING' });
   function approval(c) {
     return Object.fromEntries(
       versions(c).map((lang) => {
@@ -49,7 +56,8 @@ export function campaigns({ db, transaction, fail, channels, clock }) {
     );
   }
   function text(b, channel) {
-    const data = { path: String(b.path || '').trim().slice(0, 500) };
+    const data = { path: String(b.path || '').trim().slice(0, 500), coupon: String(b.coupon || '').trim().toUpperCase() };
+    check(!data.coupon || coupons.valid(data.coupon), 'Escolha um cupom ativo da Vemora.');
     check(!data.path || /^\/(?!\/)[^\s]*$/.test(data.path) || /^https:\/\/[^\s/@]+\.[^\s@]+$/.test(data.path), 'O link do botão é uma página do site, como /buscar, ou um endereço https.');
     for (const lang of languages) {
       const v = b.texts?.[lang] || {},
@@ -59,10 +67,10 @@ export function campaigns({ db, transaction, fail, channels, clock }) {
       if (lang !== 'pt' && !title && !body) continue;
       check(title.length >= 3 && title.length <= 80, 'O título tem de 3 a 80 letras em cada idioma preenchido.');
       check(body.length >= 20 && body.length <= 900, 'A mensagem tem de 20 a 900 letras em cada idioma preenchido.');
-      check(!/[{}]/.test(title) && !/[{}]/.test(body.replaceAll('{nome}', '')), 'O único campo disponível é {nome}, dentro da mensagem.');
+      check(!/[{}]/.test(title) && !/[{}]/.test(body.replaceAll('{nome}', '').replaceAll('{cupom}', data.coupon ? '' : '{')), 'Os campos disponíveis são {nome} e, com um cupom escolhido, {cupom}.');
       check(!data.path || (button.length >= 2 && button.length <= 25), 'O texto do botão tem de 2 a 25 letras.');
       if (channel === 'whatsapp')
-        check(!/^\{nome\}|\{nome\}$/.test(body) && !/\n{3,}/.test(body), 'No WhatsApp, a mensagem não pode terminar nem começar com {nome}.');
+        check(!/^\{(nome|cupom)\}|\{(nome|cupom)\}$/.test(body) && !/\n{3,}/.test(body), 'No WhatsApp, a mensagem não pode começar nem terminar com um campo.');
       data[lang] = { title, text: body, button: data.path ? button : '' };
     }
     return data;
@@ -70,8 +78,8 @@ export function campaigns({ db, transaction, fail, channels, clock }) {
   const message = (c, person) => {
     const lang = c.data[person.lang]?.text ? person.lang : 'pt',
       v = c.data[lang],
-      values = { nome: String(person.name || '').trim().split(/\s+/)[0] };
-    return { kind: key(c.id), lang, title: v.title, text: fill(v.text, values), values, path: c.data.path, button: v.button, offer: true };
+      values = { nome: String(person.name || '').trim().split(/\s+/)[0], ...(c.data.coupon ? { cupom: c.data.coupon } : {}) };
+    return { kind: key(c.id), lang, title: v.title, text: fill(v.text, values), values, path: target(c.data), button: v.button, offer: true };
   };
   async function act(b, user) {
     const c = b.id ? find(b.id) : null;
@@ -137,6 +145,7 @@ export function campaigns({ db, transaction, fail, channels, clock }) {
     check(b.action === 'campaignSend', 'Ação inválida.');
     check(channels.mode() !== 'off', 'O envio está em simulação. Ligue em Canais antes de disparar.');
     check(channels.ready(c.channel), 'Conecte o canal antes de disparar.');
+    check(!expired(c), 'O cupom desta campanha não vale mais. Escolha outro antes de disparar.', 409);
     if (c.channel === 'whatsapp')
       check(approval(c).pt.status === 'APPROVED', 'A Meta ainda não aprovou o modelo desta campanha.');
     const total = people(c.channel, c.segment, channels.mode() === 'test').length;
@@ -158,6 +167,10 @@ export function campaigns({ db, transaction, fail, channels, clock }) {
         mode = channels.mode();
       if (mode === 'off' || !channels.ready(c.channel)) {
         db.prepare('UPDATE campaigns SET note=? WHERE id=?').run('Aguardando o canal ser ligado.', id);
+        continue;
+      }
+      if (expired(c)) {
+        db.prepare("UPDATE campaigns SET state='draft',due=NULL,note='Não saiu: o cupom deixou de valer.',updated=? WHERE id=?").run(now, id);
         continue;
       }
       const add = db.prepare("INSERT OR IGNORE INTO direct_jobs(id,kind,source,recipient,channel,data,created,due,state,updated) VALUES(?,'campaign',?,?,?,'{}',?,?,'waiting',?)");
@@ -193,9 +206,9 @@ export function campaigns({ db, transaction, fail, channels, clock }) {
           if (j.receipt === 'read') result.read += j.n;
         }
       const { data, ...rest } = c;
-      return { ...rest, texts: Object.fromEntries(versions(c).map((l) => [l, data[l]])), path: data.path, result, approval: c.channel === 'whatsapp' ? approval(c) : null };
+      return { ...rest, texts: Object.fromEntries(versions(c).map((l) => [l, data[l]])), path: data.path, coupon: data.coupon || '', link: target(data), result, approval: c.channel === 'whatsapp' ? approval(c) : null };
     });
-    return { list, audience, segments };
+    return { list, audience, segments, coupons: coupons.codes() };
   }
   return { act, plan, render, view };
 }

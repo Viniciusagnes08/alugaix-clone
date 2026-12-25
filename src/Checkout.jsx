@@ -24,6 +24,7 @@ import { cash, useFinance } from './Payments';
 import { nightsBetween } from './booking';
 import { br } from './reports';
 import { placeName } from './places';
+import PriceLines from './PriceLines';
 import { todayISO } from './rules';
 import { arrival, policyNames } from './HouseRules';
 import './checkout.css';
@@ -520,6 +521,11 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
               <div>
                 <dt>Cancelamento</dt>
                 <dd>{policyNames[trip.policy]}</dd>
+              </div>
+            )}
+            {trip.price?.nights && (
+              <div className="co-lines">
+                <PriceLines price={trip.price} />
               </div>
             )}
             <div className="line">

@@ -40,3 +40,21 @@
 @media (max-width: 560px) { .ed-hours { grid-template-columns: 1fr; } }
 .ed-clock { display: flex; gap: 9px; align-items: center; color: var(--ink-2); font-size: 15px; margin: 0 0 20px; }
 .ed-clock svg { flex: none; color: var(--brand); }
+
+/* Price details on the listing. */
+.bill .less { color: var(--ok); }
+.bill > div > span:last-child { white-space: nowrap; }
+.price-terms { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: -6px 0 20px; padding: 0; }
+.price-terms li { background: var(--brand-soft); color: var(--brand-ink); border-radius: 99px; padding: 6px 14px; font-size: 14.5px; }
+.least-nights { color: var(--ink-2); font-size: 15px; margin: 8px 0 0; }
+.booking .coupon-link { border: 0; background: none; padding: 6px 0; min-height: 36px; font: 600 14.5px var(--font-body); color: var(--brand); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.booking .coupon-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; margin: 6px 0 10px; }
+.coupon-form label { display: grid; gap: 5px; font-weight: 600; font-size: 14px; min-width: 0; }
+.booking .coupon-form input { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--line-2); border-radius: 12px; padding: 0 14px; font: 500 15px var(--font-body); text-transform: uppercase; }
+.booking .coupon-form button { min-height: 44px; border: 0; border-radius: 12px; background: var(--lake); color: white; font: 600 14.5px var(--font-body); padding: 0 16px; cursor: pointer; }
+.coupon-form p { grid-column: 1 / -1; margin: 0; font-size: 14px; }
+.coupon-kept { display: flex; align-items: center; gap: 10px; background: var(--brand-soft); color: var(--brand-ink); border-radius: 14px; padding: 8px 8px 8px 16px; margin: 0 0 18px; font-size: 15px; line-height: 1.45; }
+.coupon-kept svg { flex: none; }
+.coupon-kept span { flex: 1; min-width: 0; }
+.coupon-kept button { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.coupon-kept button:hover { background: white; }

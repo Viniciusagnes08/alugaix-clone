@@ -1,19 +1,20 @@
 import React, {useEffect, useState, useRef} from 'react';
 import Chat from './Chat';
 import {Destination} from './Destination';
-import {MessageCircle,House, LayoutDashboard, CalendarDays, CalendarCheck, Wallet, Plus, ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Pencil, ExternalLink, Images, Pause, Play, Clock3, LogIn, CircleCheck} from 'lucide-react';
+import {MessageCircle,House, LayoutDashboard, TicketPercent, CalendarDays, CalendarCheck, Wallet, Plus, ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Pencil, ExternalLink, Images, Pause, Play, Clock3, LogIn, CircleCheck} from 'lucide-react';
 import {request, useSite, Modal} from './Store';
 import {cash, useFinance} from './Payments';
 import {money} from './data';
 import {addDays, nightsBetween, rate} from './rules';
 import {br, status} from './reports';
 import {placeName, todayAt} from './places';
+import CouponDesk from './CouponDesk';
 import './host.css';
 
 const tabs = [
   ['inicio','Visão geral',LayoutDashboard], ['imoveis','Imóveis',House],
   ['reservas','Reservas',CalendarCheck], ['calendario','Calendário e diárias',CalendarDays],
-  ['ganhos','Ganhos',Wallet], ['mensagens','Mensagens',MessageCircle],
+  ['ganhos','Ganhos',Wallet], ['cupons','Cupons',TicketPercent], ['mensagens','Mensagens',MessageCircle],
 ];
 const label = r => status({...r,user:true});
 const sum = (rows,key) => rows.reduce((acc,r)=>acc+r[key],0);
@@ -150,7 +151,7 @@ export default function Host({path,navigate}) {
     <div className="vh-line">
       <h1>{tab==='inicio'?'Olá, '+user.name.split(' ')[0]:title}</h1>
       <div className="vh-tools">
-        {tab!=='mensagens'&&own.length>1&&<select aria-label="Filtrar imóvel" value={stay?.id||''} onChange={e=>go(tab,e.target.value)}>
+        {!['mensagens','cupons'].includes(tab)&&own.length>1&&<select aria-label="Filtrar imóvel" value={stay?.id||''} onChange={e=>go(tab,e.target.value)}>
           {tab!=='calendario'&&<option value="">Todos os imóveis</option>}
           {own.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
         </select>}
@@ -192,6 +193,7 @@ export default function Host({path,navigate}) {
       </>}
       {tab==='imoveis'&&properties(stay?[stay]:own)}
       {tab==='reservas'&&reservations(filtered)}
+      {tab==='cupons'&&<CouponDesk own path="host/coupons" stays={own} say={say}/>}
       {tab==='calendario'&&stay&&<Calendar key={stay.id} {...{stay,send,busy,ranges,blocks}} today={todayAt(stay)}/>}
       {earningsTab&&<>
         {finance&&own.length>0&&<Destination data={finance.payouts} reload={reloadMoney}/>}
@@ -200,7 +202,7 @@ export default function Host({path,navigate}) {
         {finance&&!accounts.length&&<p>Nenhum lançamento para esta seleção.</p>}
         {accounts.map(a=><article key={a.id} className="vh-row">
           <div><b>{name(a.stayId)}</b><small>{br(a.start)} a {br(a.end)} · #{a.id.slice(0,8)}</small></div>
-          <div>Recebido {cash(a.received)}<small>Taxas {cash(a.fees)} · Comissão {cash(a.commission)}</small></div>
+          <div>Recebido {cash(a.received)}<small>Taxas {cash(a.fees)} · Comissão {cash(a.commission)}</small>{a.subsidy>0&&<small>Cupom pago pela Vemora {cash(a.subsidy)}</small>}</div>
           <div><b>{settled(a)?'Líquido '+cash(a.share):'—'}</b><small>Repassado {cash(a.paidOut)}</small></div>
           <span className="vh-tag">{a.review?'Em revisão':a.returning?'Cancelada, devolução em andamento':a.cancelled&&!a.share?'Cancelada':a.paidOut?'Repassado':a.payoutState==='void'?'Repasse não concluído':a.payoutState?'Processando':a.ready&&a.enrolled&&finance.payouts.enabled?(finance.payouts.profile?.approved?'Aguardando repasse':'Validar chave Pix'):a.ready?'Liberado':'Em apuração'}</span>
         </article>)}
@@ -264,7 +266,7 @@ function Calendar({stay,send,busy,today,ranges,blocks}){
         })}
       </div>
       <p className="vh-legend"><span className="special">Diária especial</span><span className="occupied">Ocupada ou bloqueada</span></p>
-      <p className="vh-muted">Clique na primeira e na última noite para escolher o período. Os valores são por noite, em reais.</p>
+      <p className="vh-muted">Clique na primeira e na última noite para escolher o período. Os valores são por noite, em reais. Mínimo de noites e descontos ficam em Editar anúncio, na etapa Preço.</p>
     </section>
     <aside>
       <h3>Diária base · {money(stay.price)}</h3>

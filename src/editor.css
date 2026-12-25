@@ -160,3 +160,15 @@
   .ed-bar span button:not(.strong):has(+ .strong) { padding: 0 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* Price step: optional prices, discounts and the example bill. */
+.ed-pair.ed-small { margin-top: 4px; }
+.ed-small label > div { position: relative; }
+.ed-small i { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--muted); }
+.ed-main .ed-small input { padding-left: 46px; font-variant-numeric: tabular-nums; }
+.ed-main .ed-percent input { padding-left: 16px; }
+.ed-percent i { left: auto; right: 16px; }
+.ed-bill .ed-bill-title { padding: 11px 0; color: var(--ink-2); font-size: 14.5px; }
+.ed-bill .less { color: var(--ok); }
+.ed-bill > div > span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ed-main .ed-steppers + .ed-bill { margin-top: 24px; }

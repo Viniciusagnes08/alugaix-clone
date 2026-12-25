@@ -282,7 +282,7 @@ export function CashDesk() {
     ? [
         ['A repassar', ready],
         ['Repassado', total('paidOut')],
-        ['Comissão apurada', total('commission')],
+        ['Comissão apurada', total('margin')],
         ['Taxas de cobrança', total('fees')],
       ]
     : [

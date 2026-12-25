@@ -61,8 +61,10 @@ export function summarize(r, moves, today) {
   const payout = moves.find((m) => m.kind === 'payout' && m.state !== 'void');
   // While a refund is on its way, the host already sees only what stays.
   const base = Math.max(0, (r.cancelled ? Math.min(received, target) : received) - fees);
-  const commission = Math.round((base * r.commission) / 10000);
-  const share = base - commission;
+  // A coupon paid by the platform comes out of its commission: the host earns as if there were none.
+  const subsidy = r.subsidy && total ? Math.round((r.subsidy * Math.min(received, target)) / total) : 0;
+  const commission = Math.round(((base + subsidy) * r.commission) / 10000);
+  const share = base + subsidy - commission;
   const ready = !!(
     share &&
     r.owner &&
@@ -105,6 +107,8 @@ export function summarize(r, moves, today) {
     excess,
     share,
     commission,
+    subsidy,
+    margin: commission - subsidy,
     ready,
     review,
     status,

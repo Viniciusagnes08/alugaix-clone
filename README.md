@@ -107,6 +107,17 @@ Valores são calculados em centavos. Antes de receber dinheiro real, confirme co
 - **País** (`src/places.js`): código ISO no anúncio, preenchido pela busca de endereço e ajustável pelo anfitrião. Aparece nos cartões, na página do imóvel, na busca (`?pais=PT`) e nos destinos. Imóveis antigos, sem o campo, são do Brasil.
 - **Fuso**: calculado no servidor pelo ponto do mapa (`@photostructure/tz-lookup`) e guardado na reserva. O dia de hoje, os prazos de cancelamento, a entrada, a saída, os lembretes e o guia seguem o relógio do lugar. O financeiro e os relatórios seguem Brasília.
 
+## Preços, mínimo de noites e cupons
+
+- **Preço de cada noite** (`src/rules.js`): vale o valor definido para o dia no calendário; sem ele, o de fim de semana (sexta e sábado); sem os dois, a diária. O mesmo cálculo roda no site e no servidor, em centavos.
+- **Descontos por estadia longa**: a partir de 7 e de 28 noites, sobre as noites. Não se somam entre si. O de 28 noites nunca é menor que o de 7.
+- **Hóspede extra**: valor por pessoa e noite acima do número incluído na diária.
+- **Mínimo de noites**: de 1 a 60. Estadias menores não aparecem na busca por datas nem podem ser reservadas.
+- **Cupons** (`coupons.js`): em porcentagem ou valor, com desconto máximo, validade, mínimo de noites, imóvel, limite total e por pessoa. Uma reserva cancelada devolve o uso.
+  - Cupons da Vemora (**Admin → Cupons**, módulo Financeiro) saem da comissão, até o limite dela, e o anfitrião recebe o mesmo.
+  - Cupons do anfitrião (**Painel do anfitrião → Cupons**) valem só nos imóveis dele e saem do valor da reserva.
+- **Link com cupom**: `?cupom=CODIGO` em qualquer página do site guarda o código durante a visita. As campanhas de e-mail e WhatsApp montam esse link e aceitam `{cupom}` no texto. Uma campanha não sai se o cupom deixou de valer.
+
 ## Automações e integrações
 
 No [painel de Automações](http://localhost:4173/admin?aba=automacoes), use **Regras** para escolher canais, editar os modelos e ajustar a antecedência dos lembretes de 0 a 30 dias. Confira o texto em **Mensagens → Detalhes**. Regras pausadas ignoram os avisos que vencem durante a pausa. O painel exibe até 1.500 registros e permite filtrar e exportar em CSV.

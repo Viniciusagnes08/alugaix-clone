@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Modal, useSite } from './Store';
-import { addDays, available, rate, quote } from './rules';
+import { addDays, available, minStay, rate, quote } from './rules';
 import { todayAt, visitorToday } from './places';
 import { formatDate } from './booking';
 import { money } from './data';
 const monthOf = (s) => new Date(s.slice(0, 7) + '-01T12:00:00');
 const shift = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1, 12);
-export default function BookingCalendar({ start, end, onChange, onClose, stay, checkout = false, inline = false }) {
+export default function BookingCalendar({ start, end, onChange, onClose, stay, guests = 1, checkout = false, inline = false }) {
   const { ranges } = useSite(),
     // A listing follows the date of its own place; the general search follows the visitor's.
     today = stay ? todayAt(stay) : visitorToday(),
@@ -21,7 +21,8 @@ export default function BookingCalendar({ start, end, onChange, onClose, stay, c
     [b, setB] = useState(!usable || checkout || end > limit ? '' : end);
   const [picking, setPicking] = useState(!!a && !b);
   const invalid = !!(a && (!b || (stay && !available(stay.id, a, b, ranges, today))));
-  const price = stay && quote(stay, a, b);
+  const least = stay ? minStay(stay) : 1;
+  const price = stay && quote(stay, a, b, { guests });
   const choose = (s) => {
     if (!picking || s <= a) {
       setA(s);
@@ -59,7 +60,9 @@ export default function BookingCalendar({ start, end, onChange, onClose, stay, c
             ].join('-');
             const out = picking && iso > a;
             const taken = stay && !available(stay.id, iso, addDays(iso, 1), ranges, today);
+            const soon = out && iso < addDays(a, least);
             const blocked =
+              soon ||
               iso < today ||
               iso > limit ||
               (!out && iso === limit) ||
@@ -130,6 +133,7 @@ export default function BookingCalendar({ start, end, onChange, onClose, stay, c
           Diárias em R$ · <span>Oferta</span> · <s>Indisponível</s>
         </p>
       )}
+      {least > 1 && picking && <p className="least-nights">Escolha a saída a partir de {formatDate(addDays(a, least))}. A estadia mínima é de {least} noites.</p>}
     </>
   );
   if (inline)

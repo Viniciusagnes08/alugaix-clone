@@ -307,6 +307,35 @@ test('campanha vai só para quem autorizou, no idioma certo, no máximo duas vez
   assert.equal(fake.wa.at(-1).template.components[0].parameters[0].text, 'Bruno');
 });
 
+test('campanha com cupom leva o link pronto e não sai depois que o cupom deixa de valer', async (t) => {
+  const { admin, guest, fake, run, time } = await setup(t, { live: true });
+  await guest({ ...prefs, offersEmail: true });
+  const day = (n) => new Date(time.now + n * 86400000).toISOString().slice(0, 10);
+  const coupon = (body) => admin(body, 200, 'admin/coupons');
+  await coupon({ action: 'save', code: 'VERAO10', kind: 'percent', rate: 10, ends: day(3) });
+  const draft = { action: 'campaignSave', name: 'Com cupom', channel: 'email', segment: 'all', path: '/buscar#casas', coupon: 'VERAO10', texts: { pt: { title: 'Oferta de verão', text: 'Use o cupom {cupom} e viaje pagando menos.', button: 'Ver casas' } } };
+  const { id } = await admin(draft);
+  await admin({ action: 'campaignSend', id, total: 1 });
+  await run();
+  assert.match(fake.mail[0].html, /\/buscar\?cupom=VERAO10#casas/);
+  assert.match(fake.mail[0].text, /Use o cupom VERAO10 e/);
+  const later = await admin({ ...draft, name: 'Agendada' });
+  await admin({ action: 'campaignSend', id: later.id, total: 1, when: new Date(time.now + 86400000).toISOString() });
+  await coupon({ action: 'toggle', code: 'VERAO10' });
+  time.now += 86400000 + 60000;
+  await run();
+  assert.equal(fake.mail.length, 1);
+  const { state, note } = (await admin()).campaigns.list.find((c) => c.id === later.id);
+  assert.equal(state, 'draft');
+  assert.match(note, /cupom/);
+  await admin({ action: 'campaignSend', id: later.id, total: 1 }, 409);
+  await coupon({ action: 'toggle', code: 'VERAO10' });
+  assert.deepEqual((await admin()).campaigns.coupons, ['VERAO10']);
+  time.now += 4 * 86400000;
+  assert.deepEqual((await admin()).campaigns.coupons, []);
+  await admin({ action: 'campaignSend', id: later.id, total: 1 }, 409);
+});
+
 test('campanha agendada pode ser cancelada e nunca ocupa a cota dos avisos', async (t) => {
   const { admin, guest, fake, run, time, book, db } = await setup(t, { live: true });
   await admin({ ...connectMail, daily: 20 });

@@ -573,13 +573,14 @@ function Editor({ start, model, say, close }) {
     [segment, setSegment] = useState(start.segment),
     [name, setName] = useState(start.name || ''),
     [path, setPath] = useState(start.path ?? '/buscar'),
+    [coupon, setCoupon] = useState(start.coupon || ''),
     [texts, setTexts] = useState(start.texts),
     [id, setId] = useState(start.id);
-  const saved = useRef(start.id ? JSON.stringify([start.name, start.segment, start.path, start.texts]) : '');
+  const saved = useRef(start.id ? JSON.stringify([start.name, start.segment, start.path, start.coupon || '', start.texts]) : '');
   const v = texts[lang] || {};
   const set = (field) => (e) => setTexts({ ...texts, [lang]: { button: '', ...v, [field]: e.target.value } });
-  const body = { action: 'campaignSave', id, name, channel, segment, path, texts };
-  const now = JSON.stringify([name, segment, path, texts]);
+  const body = { action: 'campaignSave', id, name, channel, segment, path, coupon, texts };
+  const now = JSON.stringify([name, segment, path, coupon, texts]);
   async function save(done = 'Rascunho salvo') {
     if (saved.current === now) return id;
     const r = await send('save', body, done);
@@ -624,7 +625,17 @@ function Editor({ start, model, say, close }) {
           <label>
             Mensagem
             <textarea value={v.text || ''} onChange={set('text')} required={lang === 'pt'} rows={6} maxLength={900} />
-            <small>{lang === 'pt' ? 'Use {nome} para o primeiro nome.' : 'Sem texto neste idioma, a pessoa recebe em português.'}</small>
+            <small>{lang === 'pt' ? 'Use {nome} para o primeiro nome' + (coupon ? ' e {cupom} para o código do cupom.' : '.') : 'Sem texto neste idioma, a pessoa recebe em português.'}</small>
+          </label>
+          <label>
+            Cupom (opcional)
+            <select value={coupon} onChange={(e) => setCoupon(e.target.value)}>
+              <option value="">Sem cupom</option>
+              {[...new Set([coupon, ...campaigns.coupons].filter(Boolean))].map((code) => (
+                <option key={code}>{code}</option>
+              ))}
+            </select>
+            <small>{campaigns.coupons.length ? 'O link do botão já aplica o cupom.' : 'Crie cupons no menu Cupons.'}</small>
           </label>
           <div className="host-port wide-first">
             <label>
@@ -656,7 +667,7 @@ function Editor({ start, model, say, close }) {
         </div>
         <Preview
           channel={channel}
-          content={{ lang, offer: true, title: v.title || 'Título da mensagem', text: filled(v.text || 'O texto aparece aqui enquanto você escreve.', samples[lang]), button: v.button || 'Abrir', path, footer: footers[lang] }}
+          content={{ lang, offer: true, title: v.title || 'Título da mensagem', text: filled(v.text || 'O texto aparece aqui enquanto você escreve.', { ...samples[lang], cupom: coupon }), button: v.button || 'Abrir', path, footer: footers[lang] }}
         />
       </form>
     </Modal>
