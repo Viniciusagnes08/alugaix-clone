@@ -1,4 +1,5 @@
 import PaymentNotices from './PaymentNotices';
+import { preferredCurrency } from './Currency';
 import React, { useState, useContext, useEffect, useCallback, createContext, useRef } from 'react';
 import { tr, lang } from './i18n';
 import { Heart, X } from 'lucide-react';
@@ -34,6 +35,13 @@ export function Store({ children }) {
       return [];
     }
   });
+  const [currency, pickCurrency] = useState(preferredCurrency);
+  const setCurrency = (code) => {
+    pickCurrency(code);
+    try {
+      localStorage.setItem('vemora-currency', code);
+    } catch {}
+  };
   const seq = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++seq.current;
@@ -74,7 +82,7 @@ export function Store({ children }) {
     localStorage.setItem('nostay-likes', JSON.stringify(next));
   }
   return (
-    <Site.Provider value={{ ...data, refresh, likes, localLikes, toggle }}>
+    <Site.Provider value={{ ...data, currency, setCurrency, refresh, likes, localLikes, toggle }}>
       {error && (
         <div role="alert" className="status-bar">
           {error} <button onClick={refresh}>Tentar novamente</button>

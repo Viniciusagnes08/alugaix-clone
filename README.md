@@ -158,3 +158,10 @@ O site público existe em português, inglês e espanhol. O código continua esc
 - Ao criar ou mudar um texto, inclua a tradução nos dois dicionários. `npm test` aponta o que faltar.
 - Textos vindos do servidor (erros e avisos) são traduzidos na exibição por `tr()`. Status e comodidades continuam gravados em português no banco.
 - O painel administrativo, os e-mails e os anúncios escritos por anfitriões não são traduzidos.
+
+## Moeda
+
+Preços, reservas e cobranças são sempre em reais. Para quem é de fora, o site mostra ao lado um valor aproximado em dólar ou euro, marcado com ≈.
+
+- `exchange.js` busca a cotação de referência em api.frankfurter.dev a cada 12 horas e guarda a última no banco. Cotação com mais de 7 dias não é exibida.
+- A moeda inicial segue a região do navegador; o visitante troca no rodapé.

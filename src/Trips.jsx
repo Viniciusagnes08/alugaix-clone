@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { useSite, request, Modal } from './Store';
 import { readRequests, removeRequest, nightsBetween, todayISO } from './booking';
 import { money } from './data';
+import { Approx } from './Currency';
 import { br } from './reports';
 const full = (s) => br(s);
 const tabs=[
@@ -136,7 +137,7 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
                     {stay.area}, {stay.city}
                   </p>
                 )}
-                <strong>{money(r.total ?? stay.price * nights)}</strong>
+                <strong>{money(r.total ?? stay.price * nights)}</strong> <Approx value={r.total ?? stay.price * nights} />
                 {!r.local && (
                   <GuestBill
                     checkout={created===r.id}

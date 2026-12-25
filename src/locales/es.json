@@ -963,5 +963,11 @@
  "Hospedado": "Hospedado",
  "Encerrada": "Finalizada",
  "Entrada pendente": "Entrada pendiente",
- ". Ambientes claros, mobiliário prático e o essencial para uma estadia tranquila.": ". Ambientes luminosos, mobiliario práctico y lo esencial para una estancia tranquila."
+ ". Ambientes claros, mobiliário prático e o essencial para uma estadia tranquila.": ". Ambientes luminosos, mobiliario práctico y lo esencial para una estancia tranquila.",
+ "Real (R$)": "Real brasileño (R$)",
+ "Dólar (US$)": "Dólar (US$)",
+ "Euro (€)": "Euro (€)",
+ "Moeda de referência": "Moneda de referencia",
+ "A cobrança é em reais. O valor com ≈ é aproximado, pela cotação de {0}.": "El cobro se hace en reales brasileños. El valor con ≈ es aproximado, según la cotización del {0}.",
+ "{0} / noite {1}": "{0} / noche {1}"
 }

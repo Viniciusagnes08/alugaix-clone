@@ -963,5 +963,11 @@
  "Hospedado": "Checked in",
  "Encerrada": "Ended",
  "Entrada pendente": "Check-in pending",
- ". Ambientes claros, mobiliário prático e o essencial para uma estadia tranquila.": ". Bright rooms, practical furniture and the essentials for a relaxed stay."
+ ". Ambientes claros, mobiliário prático e o essencial para uma estadia tranquila.": ". Bright rooms, practical furniture and the essentials for a relaxed stay.",
+ "Real (R$)": "Brazilian real (R$)",
+ "Dólar (US$)": "US dollar (US$)",
+ "Euro (€)": "Euro (€)",
+ "Moeda de referência": "Reference currency",
+ "A cobrança é em reais. O valor com ≈ é aproximado, pela cotação de {0}.": "You are charged in Brazilian reais. Amounts marked ≈ are approximate, based on the exchange rate of {0}.",
+ "{0} / noite {1}": "{0} / night {1}"
 }

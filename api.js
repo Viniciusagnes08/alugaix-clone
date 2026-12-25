@@ -1,5 +1,6 @@
 import {installNotices,migrateNotices} from './payment-notices.js';
 import { googleLogin } from './google.js';
+import { installExchange } from './exchange.js';
 import { automation, migrateAutomation } from './automation.js';
 import { externalRanges } from './availability.js';
 import { migrateCalendar } from './calendar-sync.js';
@@ -94,6 +95,7 @@ export function createApi(file, gateway = null, options = {}) {
       'CREATE TABLE IF NOT EXISTS bookings(id TEXT PRIMARY KEY,stayId INTEGER NOT NULL REFERENCES listings,user INTEGER REFERENCES users,start TEXT NOT NULL,end TEXT NOT NULL,guests INTEGER,total REAL,cancelled INTEGER DEFAULT 0,CHECK(start<end));' +
       'CREATE INDEX IF NOT EXISTS stayDates ON bookings(stayId,start,end) WHERE cancelled=0;',
   );
+  const exchange = installExchange(db, options.exchange);
   function transaction(fn) {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -229,6 +231,7 @@ export function createApi(file, gateway = null, options = {}) {
       : [];
     res.json({
       payments: billing.mode(),
+      exchange: exchange.current(),
       user: user ? { ...user, verified: verifiedEmail(user) } : null,
       rules: { maxNights: limits.nights, maxOpen: limits.open, verify: !!accountMailConfig(env), mfa: !!mfaKey(env) },
       list,
@@ -649,6 +652,7 @@ export function createApi(file, gateway = null, options = {}) {
   return {
     api,
     payHosts: billing.payHosts,
+    updateExchange: exchange.refresh,
     run: async () => {
       expireHolds();
       await automations.run();

@@ -4,18 +4,20 @@
 :root {
   --font-display: 'Fraunces Variable', 'Iowan Old Style', Georgia, serif;
   --font-body: 'Figtree Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --ink: #1d1b17;
-  --ink-2: #45413a;
-  --muted: #6e675d;
-  --line: #e8e1d5;
-  --line-2: #d8cfbf;
-  --paper: #fbf8f3;
+  --ink: #131a2b;
+  --ink-2: #3b4459;
+  --muted: #5f6880;
+  --line: #e3e7ef;
+  --line-2: #ccd3e0;
+  --paper: #ffffff;
   --surface: #ffffff;
-  --sand: #f4ede2;
-  --sand-2: #efe5d6;
-  --brand: #c9481a;
-  --brand-ink: #a63a12;
-  --brand-soft: #fdeee6;
+  --sand: #f2f5fa;
+  --sand-2: #e6ebf4;
+  --action: #c9481a;
+  --action-ink: #a63a12;
+  --brand: #2546b8;
+  --brand-ink: #1f3a99;
+  --brand-soft: #eaeffb;
   --sun: #f26b3a;
   --lake: #14264f;
   --lake-2: #2a4583;
@@ -29,8 +31,8 @@
   --radius-sm: 10px;
   --radius: 16px;
   --radius-lg: 26px;
-  --shadow-1: 0 1px 2px rgb(29 27 23 / 0.05), 0 4px 16px rgb(29 27 23 / 0.06);
-  --shadow-2: 0 24px 60px -24px rgb(29 27 23 / 0.38), 0 2px 8px rgb(29 27 23 / 0.06);
+  --shadow-1: 0 1px 2px rgb(19 26 43 / 0.05), 0 4px 16px rgb(19 26 43 / 0.06);
+  --shadow-2: 0 24px 60px -24px rgb(19 26 43 / 0.38), 0 2px 8px rgb(19 26 43 / 0.06);
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --header-h: 84px;
   font-family: var(--font-body);
@@ -46,7 +48,7 @@ body {
   line-height: 1.5;
 }
 ::selection {
-  background: #f2c7b6;
+  background: #cbd8fb;
   color: var(--ink);
 }
 a {
@@ -175,13 +177,13 @@ h3,
   opacity: 1;
 }
 .accent-button {
-  background: var(--brand);
+  background: var(--action);
   color: #fff;
   border: 0;
   box-shadow: 0 8px 20px -10px rgb(201 72 26 / 0.8);
 }
 .accent-button:hover {
-  background: var(--brand-ink);
+  background: var(--action-ink);
   color: #fff;
   transform: translateY(-1px);
 }
@@ -296,7 +298,7 @@ h3,
 :is(.stack-form, .editor, .panel-card, .sheet, .login-card) :is(input, select, textarea):focus {
   outline: none;
   border-color: var(--ink);
-  box-shadow: 0 0 0 4px rgb(29 27 23 / 0.08);
+  box-shadow: 0 0 0 4px rgb(19 26 43 / 0.08);
 }
 input[readonly] {
   background: var(--paper) !important;
@@ -344,7 +346,7 @@ label.check input {
 /* Header */
 .site-header {
   height: var(--header-h);
-  background: rgb(251 248 243 / 0.86);
+  background: rgb(255 255 255 / 0.86);
   backdrop-filter: saturate(1.4) blur(14px);
   -webkit-backdrop-filter: saturate(1.4) blur(14px);
   border-bottom: 1px solid var(--line);
@@ -378,7 +380,7 @@ label.check input {
   transition: box-shadow 0.2s;
 }
 .search-shell:hover {
-  box-shadow: 0 6px 24px -8px rgb(29 27 23 / 0.2);
+  box-shadow: 0 6px 24px -8px rgb(19 26 43 / 0.2);
 }
 .search-field {
   border-right-color: var(--line);
@@ -395,13 +397,13 @@ label.check input {
   color: var(--muted);
 }
 .search-go {
-  background: var(--brand);
+  background: var(--action);
   width: 48px;
   height: 48px;
   transition: background 0.2s;
 }
 .search-go:hover {
-  background: var(--brand-ink);
+  background: var(--action-ink);
 }
 .account-actions {
   gap: 8px;
@@ -508,7 +510,7 @@ label.check input {
   box-shadow: var(--shadow-2);
 }
 .dismiss-layer {
-  background: rgb(29 27 23 / 0.18);
+  background: rgb(19 26 43 / 0.18);
 }
 
 /* Cards */
@@ -938,7 +940,7 @@ label.check input {
   height: 640px;
   right: -180px;
   top: -260px;
-  background: radial-gradient(circle, rgb(201 72 26 / 0.35), transparent 65%);
+  background: radial-gradient(circle, rgb(74 112 224 / 0.32), transparent 65%);
 }
 .host-band-inner {
   position: relative;
@@ -949,16 +951,16 @@ label.check input {
   padding-block: clamp(52px, 7vw, 96px);
 }
 .host-band .eyebrow-text {
-  color: #ffb08c;
+  color: #b4c6ff;
 }
 .host-band h2 {
-  color: #fffaf2;
+  color: #ffffff;
   font-size: clamp(34px, 4.4vw, 58px);
   line-height: 1.04;
   margin: 12px 0 18px;
 }
 .host-band h2 em {
-  color: #ffb08c;
+  color: #b4c6ff;
 }
 .host-band p {
   color: #d5ddd9;
@@ -974,7 +976,7 @@ label.check input {
 }
 .host-band .ghost-button {
   background: transparent;
-  color: #fffaf2;
+  color: #ffffff;
   border-color: rgb(255 255 255 / 0.35);
 }
 .host-band .ghost-button:hover {
@@ -997,13 +999,13 @@ label.check input {
   border: 1px solid rgb(255 255 255 / 0.1);
 }
 .band-list svg {
-  color: #ffb08c;
+  color: #b4c6ff;
   flex: none;
   margin-top: 2px;
 }
 .band-list b {
   display: block;
-  color: #fffaf2;
+  color: #ffffff;
 }
 .band-list span {
   color: #c7d2cd;
@@ -1232,13 +1234,13 @@ label.check input {
 }
 .booking-button,
 .booking .black-button {
-  background: var(--brand);
+  background: var(--action);
   min-height: 52px;
   font-size: 16px;
 }
 .booking-button:hover,
 .booking .black-button:hover {
-  background: var(--brand-ink);
+  background: var(--action-ink);
 }
 .chat-host {
   margin-top: 12px;
@@ -1252,7 +1254,7 @@ label.check input {
   border-top-color: var(--line);
 }
 .mobile-book .black-button {
-  background: var(--brand);
+  background: var(--action);
 }
 .calendar-grid button.selected {
   background: var(--ink);
@@ -1271,7 +1273,7 @@ label.check input {
   background: var(--surface);
 }
 .sheet::backdrop {
-  background: rgb(29 27 23 / 0.45);
+  background: rgb(19 26 43 / 0.45);
   backdrop-filter: blur(2px);
 }
 .sheet header strong {
@@ -1281,7 +1283,7 @@ label.check input {
   border-top-color: var(--line);
 }
 .sheet .black-button {
-  background: var(--brand);
+  background: var(--action);
 }
 
 /* Simple pages */
@@ -1429,10 +1431,10 @@ label.check input {
 }
 .auth-art .vh-logo {
   --sun: #ff8a55;
-  color: #fffaf2;
+  color: #ffffff;
 }
 .auth-page .auth-art p {
-  color: #fff8ef;
+  color: #ffffff;
   font: 450 24px/1.3 var(--font-display);
   max-width: 400px;
   margin: 18px 0 0;
@@ -1732,7 +1734,7 @@ label.check input {
 /* Panels: traveler, host and guest areas */
 .vh,
 .vt {
-  --line: #e8e1d5;
+  --line: #e3e7ef;
 }
 .vh h1 {
   font-family: var(--font-display);
@@ -1933,7 +1935,7 @@ td.wrap {
 }
 .ops .rail .vh-logo {
   --sun: #ff8a55;
-  color: #fffaf2;
+  color: #ffffff;
 }
 /* Language picker */
 .lang-picker {
@@ -1995,4 +1997,34 @@ td.wrap {
     grid-template-columns: 1fr auto;
     column-gap: 8px;
   }
+}
+/* Approximate price in the visitor's currency */
+.approx {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.card-price .approx {
+  margin-left: 6px;
+}
+.bill .bill-approx {
+  justify-content: flex-end;
+  border: 0;
+  padding-top: 0;
+  margin-top: -6px;
+}
+.bill .bill-approx:empty {
+  display: none;
+}
+.currency-note {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 6px 0 0;
+}
+.foot-pickers {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
 }

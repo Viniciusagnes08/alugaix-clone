@@ -4,6 +4,7 @@ import { loginFor } from './Account';
 import BookingCalendar from './BookingCalendar';
 import { tr } from './i18n';
 import { money } from './data';
+import { Approx, CurrencyNote } from './Currency';
 import { quote, available, todayISO, addDays } from './rules';
 import { readFilters, formatDate, searchURL, saveRequest, readRequests } from './booking';
 import {
@@ -100,6 +101,10 @@ function Total({ price, stay }) {
         <b>Total</b>
         <b>{money(price.total)}</b>
       </div>
+      <div className="bill-approx">
+        <Approx value={price.total} />
+      </div>
+      <CurrencyNote />
     </div>
   );
 }
@@ -304,7 +309,7 @@ export default function Detail({ id, path, navigate }) {
         </article>
         <aside ref={book} className="booking" id="estadia">
           <div className="booking-price">
-            <b>{money(stay.price)}</b> / noite
+            <b>{money(stay.price)}</b> / noite <Approx value={stay.price} />
           </div>
           <div className="booking-dates">
             {['in', 'out'].map((key, i) => (
@@ -360,7 +365,7 @@ export default function Detail({ id, path, navigate }) {
       </div>
       <div className="mobile-book">
         <div>
-          <b>{money(price?.total ?? stay.price)}</b>
+          <b>{money(price?.total ?? stay.price)}</b> <Approx value={price?.total ?? stay.price} />
           <small>
             {price
               ? 'Total · ' + price.nights + (price.nights === 1 ? ' noite' : ' noites')

@@ -33,6 +33,7 @@ import EnhancedSearchResults from './EnhancedSearchResults';
 import EnhancedDetail from './EnhancedDetail';
 import Logo from './Logo';
 import { Contact, Privacy } from './Pages';
+import { Approx, CurrencyPicker } from './Currency';
 import LanguagePicker from './LanguagePicker';
 import { crossesInternal } from './i18n';
 import './style.css';
@@ -125,6 +126,7 @@ function Card({ stay, navigate, query = '', price, active, onHover }) {
         <p className="card-price">
           <b>{money(price?.total ?? stay.price)}</b>{' '}
           {price ? 'total · ' + price.nights + (price.nights === 1 ? ' noite' : ' noites') : '/ noite'}
+          <Approx value={price?.total ?? stay.price} />
         </p>
       </Link>
     </div>
@@ -182,7 +184,10 @@ function Footer({ navigate }) {
       <div className="footer-bottom">
         <span>© {new Date().getFullYear()} Vemora Host</span>
         <span>Preços em reais (R$)</span>
-        <LanguagePicker />
+        <span className="foot-pickers">
+          <CurrencyPicker />
+          <LanguagePicker />
+        </span>
       </div>
     </footer>
   );

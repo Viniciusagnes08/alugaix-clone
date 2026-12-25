@@ -12,7 +12,7 @@
 .vt-chat span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:400}
 .vt-history{height:clamp(245px,45vh,460px);overflow:auto;margin:16px 0}
 .vt-history p{background:#f5f5f3;width:fit-content;max-width:86%;white-space:pre-wrap;padding:12px 16px;border-radius:16px 16px 16px 3px}
-.vt-history p[data-mine=true]{margin-left:auto;background:#fff0e4;border-radius:16px 16px 3px}
+.vt-history p[data-mine=true]{margin-left:auto;background:var(--brand-soft);border-radius:16px 16px 3px}
 .vt-history small{font-size:11px;margin-top:6px}
 .vt-chat form{display:flex;gap:10px;align-items:center}
 .vt-chat textarea{flex:1;resize:vertical}
