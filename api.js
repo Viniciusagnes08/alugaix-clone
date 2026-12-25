@@ -22,6 +22,7 @@ import { installContact, migrateContact } from './contact.js';
 import { migrateSite, siteRules } from './site-rules.js';
 import { cancellations, migrateCancellations } from './cancellations.js';
 import { coupons as createCoupons, migrateCoupons } from './coupons.js';
+import { migrateReviews, reviews as createReviews } from './reviews.js';
 import { houseHours, houseOf, policies } from './src/policies.js';
 import { countries, countryOf, todayAt } from './src/places.js';
 import tzlookup from '@photostructure/tz-lookup';
@@ -194,6 +195,7 @@ export function createApi(file, gateway = null, options = {}) {
     migrateSite(db);
     migrateCancellations(db);
     migrateCoupons(db);
+    migrateReviews(db);
     for (const s of stays) {
       if (getStay(s.id)) continue;
       const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
@@ -240,6 +242,7 @@ export function createApi(file, gateway = null, options = {}) {
   });
   const site = siteRules({ db, transaction, fail, json: express.json({ limit: '300kb' }), clean, clock: options.clock });
   const coupons = createCoupons({ db, transaction, fail, json: express.json({ limit: '8kb' }), amount, integer, clock: options.clock });
+  const reviews = createReviews({ db, transaction, fail, json: express.json({ limit: '16kb' }), clock: options.clock });
   const ending = cancellations({ db, fail, billing, withdrawal: site.withdrawal, clock: options.clock });
   if(gateway?.webhook)api.post(gateway.webhook, express.json({ limit: '1mb' }), billing.webhook);
   api.use((req, res, next) => {
@@ -466,6 +469,7 @@ export function createApi(file, gateway = null, options = {}) {
   });
   const inbox = installContact({ api, db, transaction, fail, clean });
   site.open(api);
+  reviews.open(api);
   // The price with a coupon is always worked out here, because its limits are not public.
   api.get('/coupons/check', rateLimit({ windowMs: 600000, limit: 60, message: { error: 'Muitas tentativas. Aguarde alguns minutos.' } }), (req, res) => {
     const q = req.query,
@@ -568,6 +572,7 @@ export function createApi(file, gateway = null, options = {}) {
   );
   installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount, inbox, ending, dayAt, coupons });
   site.manage(api);
+  reviews.manage(api);
   coupons.desk(api, '/admin/coupons', (u) => allowed(u, 'financeiro') || fail('Módulo sem acesso.', 403), () => null);
   coupons.desk(api, '/host/coupons', (u) => db.prepare('SELECT 1 FROM listings WHERE owner=?').get(u.id) || fail('Cadastre um imóvel antes de criar cupons.', 403), (u) => u.id);
   api.use('/admin/automation', (req,res,next) => {
@@ -575,7 +580,7 @@ export function createApi(file, gateway = null, options = {}) {
     next();
   });
   const campaigns = createCampaigns({ db, transaction, fail, channels, coupons, clock: options.clock || Date.now });
-  const automations = automation({ api, db, transaction, fail, ...options, channels, campaigns });
+  const automations = automation({ api, db, transaction, fail, ...options, channels, campaigns, reviews });
   const findPlace = geocoder({ agent: 'VemoraHost/1.0 (' + (env.NOSTAY_PUBLIC_URL || 'local') + ')', ...options.geo });
   api.get('/places', rateLimit({ limit: 40, windowMs: 600000 }), async (req, res) => {
     const query = clean(req.query.q, 150);
@@ -754,6 +759,7 @@ export function createApi(file, gateway = null, options = {}) {
       const row = integer(stayId, 1, Number.MAX_SAFE_INTEGER) && db.prepare('SELECT * FROM listings WHERE id=? AND paused=0').get(stayId),
         stay = row && asStay(row);
       if (!stay || !integer(guests, 1, stay.guests)) fail('Confira o imóvel e o número de hóspedes.');
+      if (row.owner === req.account.id) fail('Este imóvel é seu. Para ocupar as datas, use Bloquear no calendário.', 409);
       checkDates(start, end, dayAt(stay));
       requireVerified(req.account);
       const price = coupons.price(stay, row.owner, { start, end, guests, code: coupon, user: req.account.id });

@@ -12,6 +12,7 @@ import { ArrowLeft, Share2, Check, CalendarDays, UsersRound, Star, MessageCircle
 import { Gallery, SectionNav, Facts, Highlights, Amenities, Location, Assurances } from './DetailParts';
 import { GoodToKnow, policyNames, policyOf } from './HouseRules';
 import { forgetCoupon, saveCoupon, savedCoupon } from './coupon';
+import { ListingReviews } from './Reviews';
 function Total({ price, stay }) {
   if (!price) return null;
   return (
@@ -313,22 +314,7 @@ export default function Detail({ id, path, navigate, Card }) {
           </section>
           <section id="avaliacoes">
             <h2>Avaliações</h2>
-          {stay.reviews ? (
-            <div className="review-summary">
-              <b>
-                <Star size={26} fill="currentColor" aria-hidden="true" />
-                {stay.rating.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-              </b>
-              <p>
-                {stay.demo
-                  ? 'Nota ilustrativa deste imóvel de exemplo.'
-                  : 'Média de ' + stay.reviews + (stay.reviews === 1 ? ' avaliação' : ' avaliações') +
-                    ' de hóspedes que concluíram a estadia pelo Vemora Host.'}
-              </p>
-            </div>
-          ) : (
-            <p>Ainda sem avaliações. Só quem conclui a estadia pelo Vemora Host pode avaliar.</p>
-          )}
+            <ListingReviews stay={stay} />
           </section>
           <section id="saber">
             <h2>Antes de reservar</h2>

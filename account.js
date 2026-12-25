@@ -173,7 +173,7 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
         id,
       ),
       reviews: all(
-        'SELECT f.booking,f.score,f.comment,f.created FROM feedback f JOIN bookings b ON b.id=f.booking WHERE b.user=?',
+        'SELECT f.booking,f.score,f.comment,f.review,f.reply,f.created FROM feedback f JOIN bookings b ON b.id=f.booking WHERE b.user=?',
         id,
       ),
       acceptedTerms: all('SELECT version,context,ref,at FROM terms_accepted WHERE user=? ORDER BY at', id),
@@ -239,7 +239,7 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
         "UPDATE direct_jobs SET body=NULL,data='{}',state=CASE WHEN state IN ('waiting','retry') THEN 'skipped' ELSE state END WHERE recipient=?",
       ).run(id);
       db.prepare(
-        "UPDATE feedback SET comment='' WHERE booking IN (SELECT id FROM bookings WHERE user=?)",
+        "UPDATE feedback SET comment='',review='',reply='' WHERE booking IN (SELECT id FROM bookings WHERE user=?)",
       ).run(id);
       db.prepare("UPDATE contact_messages SET name='Conta excluída',email='',body='' WHERE user=?").run(
         id,

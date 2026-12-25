@@ -16,11 +16,14 @@ import {
   Download,
   Check,
   ChevronRight,
+  Eye,
+  EyeOff,
   TriangleAlert,
 } from 'lucide-react';
 import { useAdmin } from './Admin';
 import { useMessages, stamp } from './GuestCenter';
-import { Modal } from './Store';
+import { Modal, request } from './Store';
+import { hideReasons } from './reasons';
 import { br } from './reports';
 import { Export } from './Insights';
 
@@ -37,7 +40,7 @@ const states = {
 };
 const channels = { email: Mail, whatsapp: MessagesSquare, inbox: Bell };
 const receipts = { sent: 'Enviada', delivered: 'Entregue', read: 'Lida', failed: 'Não entregue' };
-const tabs = ['Mensagens', 'Regras', 'Check-in', 'Pesquisas', 'Calendários', 'Campanhas', 'Canais'];
+const tabs = ['Mensagens', 'Regras', 'Check-in', 'Avaliações', 'Calendários', 'Campanhas', 'Canais'];
 function Summary({ items }) {
   return (
     <div className="kpis">
@@ -377,7 +380,10 @@ function Reviews({ model, save }) {
     data: { bookings },
     stays,
   } = useAdmin();
-  const [pending, show] = useState(false);
+  const [pending, show] = useState(false),
+    [hiding, setHiding] = useState(''),
+    [busy, setBusy] = useState(false),
+    [problem, setProblem] = useState('');
   const all = model.data.feedback;
   const items = all
     .filter((x) => !pending || !x.handled)
@@ -388,30 +394,46 @@ function Reviews({ model, save }) {
         maximumFractionDigits: 2,
       })
     : '—';
+  async function moderate(body) {
+    setBusy(true);
+    setProblem('');
+    try {
+      await request('admin/reviews', body);
+      await model.load();
+      setHiding('');
+    } catch (e) {
+      setProblem(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <>
       <Summary
         items={[
           [Star, 'Nota média de 1 a 5', avg],
-          [MessageSquare, 'Respostas', all.length],
-          [Check, 'Notas 4 e 5', all.filter((x) => x.score >= 4).length],
+          [MessageSquare, 'Avaliações', all.length],
+          [Eye, 'Com texto no anúncio', all.filter((x) => x.review && !x.hidden).length],
           [Activity, 'A revisar', all.filter((x) => !x.handled).length],
         ]}
       />
       <section className="box">
         <header>
-          <h2>Pesquisa de satisfação</h2>
+          <h2>Avaliações dos hóspedes</h2>
           <div className="controls">
             <button onClick={() => show(!pending)}>{pending ? 'Ver todas' : 'Somente pendentes'}</button>
             <Export
-              name="satisfacao"
+              name="avaliacoes"
               rows={[
-                ['Data', 'Reserva', 'Imóvel', 'Nota', 'Comentário', 'Revisado'],
+                ['Data', 'Reserva', 'Imóvel', 'Nota', 'Texto no anúncio', 'Resposta do anfitrião', 'Oculto por', 'Recado para a equipe', 'Revisada'],
                 ...items.map((x) => [
                   stamp(x.created),
                   x.booking,
                   stays[x.r.stayId].name,
                   x.score,
+                  x.review,
+                  x.reply,
+                  hideReasons[x.hidden] || '',
                   x.comment,
                   x.handled ? 'Sim' : 'Não',
                 ]),
@@ -419,6 +441,7 @@ function Reviews({ model, save }) {
             />
           </div>
         </header>
+        <p>O texto da avaliação entra no anúncio na hora. Oculte só o que fere as regras: a nota continua na média e o hóspede vê o motivo.</p>
         {items.map((x) => (
           <section className="feedback-row" key={x.booking}>
             <div>
@@ -428,20 +451,70 @@ function Reviews({ model, save }) {
               <small>
                 {stays[x.r.stayId].name} · {stamp(x.created)}
               </small>
-              <p>{x.comment || 'Sem comentário'}</p>
+              <p>{x.review || 'Sem texto para o anúncio'}</p>
+              {x.hidden && (
+                <p className="feedback-off">
+                  <EyeOff size={15} /> Oculto do anúncio: {hideReasons[x.hidden]}
+                </p>
+              )}
+              {x.reply && (
+                <p>
+                  <b>Resposta do anfitrião:</b> {x.reply}
+                </p>
+              )}
+              {x.comment && (
+                <p>
+                  <b>Só para a equipe:</b> {x.comment}
+                </p>
+              )}
+              {hiding === x.booking && (
+                <form
+                  className="feedback-hide"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    moderate({ action: 'hide', booking: x.booking, reason: new FormData(e.currentTarget).get('reason') });
+                  }}
+                >
+                  <select name="reason" aria-label="Motivo" required defaultValue="">
+                    <option value="" disabled>
+                      Escolha o motivo
+                    </option>
+                    {Object.entries(hideReasons).map(([key, text]) => (
+                      <option key={key} value={key}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="primary" disabled={busy}>
+                    Ocultar
+                  </button>
+                  <button type="button" onClick={() => setHiding('')}>
+                    Voltar
+                  </button>
+                </form>
+              )}
+              {hiding === x.booking && problem && <p role="alert">{problem}</p>}
             </div>
-            <button
-              disabled={model.busy}
-              onClick={() => save({ action: 'handled', booking: x.booking, handled: !x.handled })}
-            >
-              {x.handled ? 'Reabrir' : 'Marcar como revisada'}
-            </button>
+            <div className="controls">
+              {x.review && !x.hidden && hiding !== x.booking && <button onClick={() => setHiding(x.booking)}>Ocultar texto</button>}
+              {x.hidden && (
+                <button disabled={busy} onClick={() => moderate({ action: 'show', booking: x.booking })}>
+                  Mostrar de novo
+                </button>
+              )}
+              <button
+                disabled={model.busy}
+                onClick={() => save({ action: 'handled', booking: x.booking, handled: !x.handled })}
+              >
+                {x.handled ? 'Reabrir' : 'Marcar como revisada'}
+              </button>
+            </div>
           </section>
         ))}
         {!items.length && (
           <div className="quiet">
             <Star />
-            Nenhuma resposta nesta seleção.
+            Nenhuma avaliação nesta seleção.
           </div>
         )}
       </section>

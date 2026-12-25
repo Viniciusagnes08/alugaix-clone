@@ -1,7 +1,7 @@
 import React, {useEffect, useState, useRef} from 'react';
 import Chat from './Chat';
 import {Destination} from './Destination';
-import {MessageCircle,House, LayoutDashboard, TicketPercent, CalendarDays, CalendarCheck, Wallet, Plus, ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Pencil, ExternalLink, Images, Pause, Play, Clock3, LogIn, CircleCheck} from 'lucide-react';
+import {MessageCircle,House, LayoutDashboard, TicketPercent, CalendarDays, CalendarCheck, Wallet, Plus, ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Pencil, ExternalLink, Images, Pause, Play, Clock3, LogIn, CircleCheck, Star} from 'lucide-react';
 import {request, useSite, Modal} from './Store';
 import {cash, useFinance} from './Payments';
 import {money} from './data';
@@ -9,12 +9,13 @@ import {addDays, nightsBetween, rate} from './rules';
 import {br, status} from './reports';
 import {placeName, todayAt} from './places';
 import CouponDesk from './CouponDesk';
+import { HostReviews } from './Reviews';
 import './host.css';
 
 const tabs = [
   ['inicio','Visão geral',LayoutDashboard], ['imoveis','Imóveis',House],
   ['reservas','Reservas',CalendarCheck], ['calendario','Calendário e diárias',CalendarDays],
-  ['ganhos','Ganhos',Wallet], ['cupons','Cupons',TicketPercent], ['mensagens','Mensagens',MessageCircle],
+  ['ganhos','Ganhos',Wallet], ['avaliacoes','Avaliações',Star], ['cupons','Cupons',TicketPercent], ['mensagens','Mensagens',MessageCircle],
 ];
 const label = r => status({...r,user:true});
 const sum = (rows,key) => rows.reduce((acc,r)=>acc+r[key],0);
@@ -193,6 +194,7 @@ export default function Host({path,navigate}) {
       </>}
       {tab==='imoveis'&&properties(stay?[stay]:own)}
       {tab==='reservas'&&reservations(filtered)}
+      {tab==='avaliacoes'&&<HostReviews stay={stay} say={say}/>}
       {tab==='cupons'&&<CouponDesk own path="host/coupons" stays={own} say={say}/>}
       {tab==='calendario'&&stay&&<Calendar key={stay.id} {...{stay,send,busy,ranges,blocks}} today={todayAt(stay)}/>}
       {earningsTab&&<>

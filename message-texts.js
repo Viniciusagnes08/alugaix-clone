@@ -33,9 +33,13 @@ export const catalog = {
     ['Check-out reminder', 'Check-out at {imovel} is by {checkout} on {saida}. Check your belongings before you leave.'],
     ['Recordatorio de salida', 'El check-out de {imovel} es hasta las {checkout} del {saida}. Revisa tus pertenencias antes de salir.']),
   survey: guest(false, trips, 'Como foi sua estadia?',
-    'Avalie sua experiência em {imovel} de 1 a 5 em Minhas viagens. Seu comentário será enviado à equipe.', 0,
-    ['How was your stay?', 'Rate your experience at {imovel} from 1 to 5 in My trips. Your comment goes to our team.'],
-    ['¿Cómo fue tu estadía?', 'Califica tu experiencia en {imovel} de 1 a 5 en Mis viajes. Tu comentario llegará al equipo.']),
+    'Avalie sua experiência em {imovel} de 1 a 5 em Minhas viagens. O que você escrever ajuda outros viajantes a escolher.', 0,
+    ['How was your stay?', 'Rate your experience at {imovel} from 1 to 5 in My trips. What you write helps other travelers choose.'],
+    ['¿Cómo fue tu estadía?', 'Califica tu experiencia en {imovel} de 1 a 5 en Mis viajes. Lo que escribas ayuda a otros viajeros a elegir.']),
+  review_reply: guest(false, trips, 'O anfitrião respondeu sua avaliação',
+    'O anfitrião de {imovel} respondeu ao que você escreveu. Leia a resposta em Minhas viagens, no Vemora Host.', 0,
+    ['The host replied to your review', 'The host of {imovel} replied to what you wrote. Read the reply in My trips, on Vemora Host.'],
+    ['El anfitrión respondió tu evaluación', 'El anfitrión de {imovel} respondió a lo que escribiste. Lee la respuesta en Mis viajes, en Vemora Host.']),
   payment: guest(true, paid, 'Pagamento recebido',
     'Registramos um pagamento de {valor} para {imovel}. Consulte o histórico em Minhas viagens.', 0,
     ['Payment received', 'We recorded a payment of {valor} for {imovel}. See the history in My trips.'],
@@ -65,6 +69,10 @@ export const catalog = {
     'Você recebeu uma mensagem de {nome} sobre {imovel}. Responda pela conversa no Vemora Host.',
     ['New message from a traveler', 'You received a message from {nome} about {imovel}. Reply in the chat on Vemora Host.'],
     ['Nuevo mensaje de un viajero', 'Recibiste un mensaje de {nome} sobre {imovel}. Responde en la conversación de Vemora Host.']),
+  review_new: host(false, '/anfitriao?aba=avaliacoes', 'Nova avaliação',
+    '{nome} avaliou a estadia em {imovel} com nota {nota}. Leia e responda em Avaliações, no seu painel.',
+    ['New review', '{nome} rated the stay at {imovel} {nota}. Read it and reply under Reviews, in your dashboard.'],
+    ['Nueva evaluación', '{nome} evaluó la estadía en {imovel} con {nota}. Léela y responde en Evaluaciones, en tu panel.']),
   listing_approved: host(false, '/anfitriao?aba=imoveis', 'Anúncio publicado',
     'O anúncio {imovel} foi aprovado e já aparece nas buscas. Confira os preços e o calendário para receber reservas.',
     ['Listing published', 'Your listing {imovel} was approved and already shows up in searches. Check prices and calendar to receive bookings.'],
@@ -135,6 +143,7 @@ catalog.payment.money = catalog.refund.money = catalog.refund_due.money = true;
 
 // Standard texts of earlier versions. A panel that still has them moves on to the current ones.
 export const formerTexts = {
+  survey: ['Avalie sua experiência em {imovel} de 1 a 5 em Minhas viagens. Seu comentário será enviado à equipe.'],
   cancelled: ['A reserva de {entrada} a {saida} em {imovel} foi cancelada. Consulte o histórico financeiro em Minhas viagens.'],
   checkin: ['Sua entrada em {imovel} está prevista para {entrada}, a partir das 15h. Consulte as orientações em Minhas viagens.'],
   checkout: ['O check-out de {imovel} é até as 10h de {saida}. Confira seus pertences antes de sair.'],
@@ -147,18 +156,19 @@ for (const audience of ['guest', 'host', 'admin']) {
 
 export const languages = ['pt', 'en', 'es'];
 export const audiences = { guest: 'Viajante', host: 'Anfitrião', admin: 'Equipe' };
-export const isStayField = (kind) => !/^(notice_|chat_|listing_|contact_|refund_due)/.test(kind);
+export const isStayField = (kind) => !/^(notice_|chat_|listing_|contact_|refund_due|review_)/.test(kind);
 export const fieldsFor = (kind) =>
   kind.startsWith('notice_') ? ['nome', 'imovel', 'codigo', 'valor', 'metodo']
     : kind === 'refund_due' ? ['nome', 'imovel', 'codigo', 'valor']
     : ['payment', 'refund'].includes(kind) ? ['nome', 'imovel', 'entrada', 'saida', 'codigo', 'valor', 'metodo', 'total', 'saldo']
+    : kind === 'review_new' ? ['nome', 'imovel', 'nota']
     : kind === 'contact_new' ? ['nome']
     : isStayField(kind) ? ['nome', 'imovel', 'entrada', 'saida', 'checkin', 'checkout', 'codigo', 'total', 'saldo', ...(kind === 'cancelled' ? ['devolucao'] : [])]
     : ['nome', 'imovel'];
 export const samples = {
-  pt: { nome: 'Marina', imovel: 'Casa do Lago', entrada: '12/03/2027', saida: '15/03/2027', checkin: '15h', checkout: '10h', devolucao: 'R$ 420,00', codigo: 'a1b2c3d4', total: 'R$ 1.260,00', saldo: 'R$ 840,00', valor: 'R$ 420,00', metodo: 'Pix' },
-  en: { nome: 'Marina', imovel: 'Lake House', entrada: 'Mar 12, 2027', saida: 'Mar 15, 2027', checkin: '3 pm', checkout: '10 am', devolucao: 'R$420.00', codigo: 'a1b2c3d4', total: 'R$1,260.00', saldo: 'R$840.00', valor: 'R$420.00', metodo: 'Pix' },
-  es: { nome: 'Marina', imovel: 'Casa del Lago', entrada: '12 mar 2027', saida: '15 mar 2027', checkin: '15 h', checkout: '10 h', devolucao: 'R$ 420,00', codigo: 'a1b2c3d4', total: 'R$ 1.260,00', saldo: 'R$ 840,00', valor: 'R$ 420,00', metodo: 'Pix' },
+  pt: { nome: 'Marina', imovel: 'Casa do Lago', entrada: '12/03/2027', saida: '15/03/2027', checkin: '15h', checkout: '10h', devolucao: 'R$ 420,00', codigo: 'a1b2c3d4', total: 'R$ 1.260,00', saldo: 'R$ 840,00', valor: 'R$ 420,00', metodo: 'Pix', nota: '5/5' },
+  en: { nome: 'Marina', imovel: 'Lake House', entrada: 'Mar 12, 2027', saida: 'Mar 15, 2027', checkin: '3 pm', checkout: '10 am', devolucao: 'R$420.00', codigo: 'a1b2c3d4', total: 'R$1,260.00', saldo: 'R$840.00', valor: 'R$420.00', metodo: 'Pix', nota: '5/5' },
+  es: { nome: 'Marina', imovel: 'Casa del Lago', entrada: '12 mar 2027', saida: '15 mar 2027', checkin: '15 h', checkout: '10 h', devolucao: 'R$ 420,00', codigo: 'a1b2c3d4', total: 'R$ 1.260,00', saldo: 'R$ 840,00', valor: 'R$ 420,00', metodo: 'Pix', nota: '5/5' },
 };
 export const openLabel = { pt: 'Abrir no Vemora Host', en: 'Open Vemora Host', es: 'Abrir en Vemora Host' };
 

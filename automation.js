@@ -101,7 +101,7 @@ const factsFor = (kind) =>
     : kind === 'refund_due' ? ['codigo', 'imovel', 'nome', 'valor']
     : ['confirmed', 'changed'].includes(kind) ? ['imovel', 'entrada', 'saida', 'total', 'codigo']
     : kind === 'checkin' ? ['imovel', 'entrada', 'saida'] : [];
-export function automation({ db, transaction, api, fail, env = process.env, clock = Date.now, fetchCalendar, channels, campaigns }) {
+export function automation({ db, transaction, api, fail, env = process.env, clock = Date.now, fetchCalendar, channels, campaigns, reviews }) {
   const cal = calendars({ db, transaction, env, clock, fetchCalendar });
   const settings = () =>
     db
@@ -176,6 +176,13 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
       if (e.kind === 'contact_new') {
         const m = db.prepare('SELECT name FROM contact_messages WHERE id=?').get(e.ref);
         if (m) for (const u of team('usuarios', 'hospedes', 'proprietarios')) put(e.kind, e.ref, u.id, { nome: m.name });
+        continue;
+      }
+      if (e.kind.startsWith('review_')) {
+        const r = machine(e.ref),
+          f = r && feedback(r.id),
+          stay = r && JSON.parse(r.data);
+        if (f && !stay.demo && r.owner) put(e.kind, r.id, e.kind === 'review_new' ? r.owner : r.user, { nome: r.name.trim().split(/\s+/)[0], imovel: stay.name, nota: f.score + '/5' });
         continue;
       }
       if (e.kind === 'refund_due') {
@@ -379,7 +386,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
           released,
           guide: (released && r.body) || '',
           canRate: ended(r, now),
-          response: feedback(r.id),
+          response: reviews.mine(feedback(r.id)),
         };
       });
     const reach = { email: channels.live() && channels.ready('email'), whatsapp: channels.live() && channels.ready('whatsapp') };
@@ -407,11 +414,11 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
         ).run(user);
       } else if (b.action === 'rate') {
         const r = typeof b.booking === 'string' && machine(b.booking);
-        if (!r || r.user !== user || !ended(r, clock())) fail('Avaliação indisponível.', 403);
+        if (!r || r.user !== user || r.owner === user || !ended(r, clock())) fail('Avaliação indisponível.', 403);
         if (!Number.isInteger(b.score) || b.score < 1 || b.score > 5) fail('Escolha uma nota de 1 a 5.');
         if (
           !db
-            .prepare('INSERT OR IGNORE INTO feedback(booking,score,comment,created) VALUES(?,?,?,?)')
+            .prepare('INSERT OR IGNORE INTO feedback(booking,score,comment,created,review) VALUES(?,?,?,?,?)')
             .run(
               r.id,
               b.score,
@@ -419,9 +426,13 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
                 .trim()
                 .slice(0, 1200),
               clock(),
+              reviews.publicText(b.review),
             ).changes
         )
           fail('Esta estadia já foi avaliada.', 409);
+      } else if (b.action === 'unpublish') {
+        if (typeof b.booking !== 'string' || machine(b.booking)?.user !== user) fail('Avaliação indisponível.', 403);
+        reviews.unpublish(b.booking);
       } else fail('Ação desconhecida.');
     });
     res.json({ ok: true });

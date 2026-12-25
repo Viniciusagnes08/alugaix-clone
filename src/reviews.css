@@ -1,0 +1,39 @@
+/* Reviews on the listing, on the guest's trips and on the host's page. */
+.rv-stars { display: inline-flex; gap: 2px; color: var(--line-2); flex: none; }
+.rv-stars .on { color: var(--action); fill: currentColor; }
+.rv-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px 56px; align-items: center; margin-bottom: 26px; }
+.rv-summary > div { display: grid; gap: 7px; justify-items: start; }
+.rv-summary > div > b { font: 560 52px/1 var(--font-display); letter-spacing: -0.03em; }
+.rv-summary > div > span:last-child { color: var(--muted); font-size: 15px; }
+.rv-summary dl { margin: 0; display: grid; gap: 7px; max-width: 420px; width: 100%; }
+.rv-summary dl > div { display: grid; grid-template-columns: 12px minmax(0, 1fr) 34px; gap: 12px; align-items: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+.rv-summary dt { font-weight: 600; }
+.rv-summary dd { margin: 0; color: var(--muted); }
+.rv-summary dd:nth-child(2) { height: 7px; border-radius: 99px; background: var(--sand-2, #e6ebf4); overflow: hidden; }
+.rv-summary dd i { display: block; height: 100%; border-radius: 99px; background: var(--lake); }
+.rv-list { list-style: none; margin: 0 0 20px; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.rv-list.one { grid-template-columns: minmax(0, 1fr); }
+.rv-list > li { border: 1px solid var(--line); border-radius: 18px; padding: 20px; background: white; min-width: 0; }
+.rv-list header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-bottom: 12px; }
+.rv-list header b { display: block; overflow-wrap: anywhere; }
+.rv-list header small { display: block; color: var(--muted); font-size: 13.5px; margin-top: 1px; }
+.rv-face { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); font: 600 19px/1 var(--font-display); }
+.detail-body .rv-list p, .rv-list p, .rv-mine p { margin: 0; color: var(--ink-2); line-height: 1.6; font-size: 15.5px; white-space: pre-line; overflow-wrap: anywhere; }
+.rv-list blockquote, .rv-mine blockquote { margin: 14px 0 0; padding: 12px 16px; border-radius: 14px; background: var(--sand); }
+.rv-list blockquote b, .rv-mine blockquote b { display: block; font-size: 13.5px; margin-bottom: 3px; }
+.rv-quiet { color: var(--muted) !important; }
+.rv-off { display: flex; gap: 8px; align-items: flex-start; color: var(--warn) !important; margin-bottom: 8px !important; }
+.rv-off svg { flex: none; margin-top: 4px; }
+.rv-mine { display: grid; gap: 12px; }
+.guest-sheet .rv-take { justify-self: start; border: 0; background: none; padding: 8px 0; min-height: 40px; font: 600 14.5px var(--font-body); color: var(--brand); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rv-host .vh-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 20px; }
+.rv-host li > button { margin-top: 14px; }
+.rv-host form { margin-top: 14px; }
+@media (max-width: 900px) { .rv-list { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 620px) {
+  .rv-summary { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .rv-list > li { padding: 16px; }
+  .rv-list header { grid-template-columns: auto minmax(0, 1fr); }
+  .rv-list header .rv-stars { grid-column: 2; }
+  .rv-host .vh-stats { gap: 8px; }
+}

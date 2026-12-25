@@ -12,6 +12,7 @@ import {
 import { tr } from './i18n';
 import { request, Modal } from './Store';
 import { ContactForm } from './ContactPreferences';
+import { MyReview, ReviewFields } from './Reviews';
 import './messages.css';
 export const stamp = (n) =>
   n
@@ -154,7 +155,10 @@ export function TripExtras({ messages, booking, house }) {
       )}
       {info.canRate &&
         (info.response ? (
-          <span>Você avaliou com {info.response.score}/5</span>
+          <button onClick={() => open('mine')}>
+            <Star size={16} />
+            {info.response.reply ? 'O anfitrião respondeu sua avaliação' : 'Ver minha avaliação'}
+          </button>
         ) : (
           <button onClick={() => open('survey')}>
             <MessageSquare size={16} />
@@ -163,7 +167,7 @@ export function TripExtras({ messages, booking, house }) {
         ))}
       {panel && (
         <Modal
-          title={panel === 'guide' ? 'Orientações da estadia' : 'Como foi sua estadia?'}
+          title={{ guide: 'Orientações da estadia', survey: 'Como foi sua estadia?', mine: 'Sua avaliação' }[panel]}
           close={close}
           kind="guest-sheet"
         >
@@ -179,12 +183,14 @@ export function TripExtras({ messages, booking, house }) {
               <p className="guide-copy">{info.guide || 'O anfitrião combina a entrega das chaves pelas mensagens. Confira o endereço e os horários antes de viajar.'}</p>
               {house?.note && <p className="house-note">{house.note}</p>}
             </>
+          ) : panel === 'mine' ? (
+            <MyReview response={info.response} busy={busy} takeBack={async () => (await save({ action: 'unpublish', booking })) && close()} />
           ) : (
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const comment = new FormData(e.currentTarget).get('comment');
-                if (await save({ action: 'rate', booking, score, comment })) close();
+                const { review, comment } = Object.fromEntries(new FormData(e.currentTarget));
+                if (await save({ action: 'rate', booking, score, review, comment })) close();
               }}
             >
               <p>De 1 a 5, qual foi sua satisfação com a estadia?</p>
@@ -202,16 +208,7 @@ export function TripExtras({ messages, booking, house }) {
                   </button>
                 ))}
               </div>
-              <label className="field">
-                Comentário para a equipe (opcional)
-                <textarea
-                  name="comment"
-                  rows="4"
-                  maxLength="1200"
-                  placeholder="Conte o que funcionou bem e o que podemos melhorar."
-                />
-              </label>
-              <small>Sua resposta será enviada à administração e não será publicada no anúncio.</small>
+              <ReviewFields />
               <button className="black-button" disabled={!score || busy}>
                 Enviar avaliação
               </button>

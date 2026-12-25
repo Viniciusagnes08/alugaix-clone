@@ -265,3 +265,15 @@
     padding: 10px;
   }
 }
+.auto-panel .feedback-off {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #8a5a00;
+}
+.auto-panel .feedback-hide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
