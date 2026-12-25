@@ -86,6 +86,7 @@ Os valores contratados são atribuídos integralmente à data prevista de entrad
 - **Extrato** (`src/statement.js`): o OFX ou CSV do banco é lido no navegador. Linhas com o código da cobrança vêm marcadas; as que só combinam por nome ou valor precisam de conferência. Só as linhas confirmadas vão ao servidor, e cada crédito vale uma única vez.
 - **Quem confere**: ninguém confirma o pagamento da própria viagem. Entre administradores, só o master confirma reservas de imóveis dele, porque é o dono da conta que recebe.
 - **Repasses**: liberados após a saída e a liquidação integral, descontadas taxas e comissão. O anfitrião cadastra a chave Pix em **Ganhos** (guardada cifrada, com chave derivada de `NOSTAY_MFA_KEY`); o master confere a titularidade. Em **Financeiro → Repasses**, o painel mostra o QR Code com o valor exato para pagar no aplicativo do banco e registra o comprovante.
+- **Cartão de crédito** (`card-link.js`): opcional e desligado por padrão. O master cola uma chave de produção da Stripe em **Financeiro → Configuração**. O servidor cria a página de pagamento e consulta o resultado; o cartão é digitado na Stripe. O valor entra como aprovado e só conta como recebido no dia em que a Stripe libera o dinheiro. Valor diferente ou contestação vai para conferência. Precisa de `NOSTAY_PUBLIC_URL` e `NOSTAY_MFA_KEY`.
 - **Avisos de pagamento**: aparecem na tela sem recarregar e ficam salvos na conta do viajante, do anfitrião e do financeiro.
 - **Conciliação e relatórios**: importação de extrato CSV, vínculo manual de referências e exportação em CSV.
 - O adaptador do Asaas (`asaas.js`) continua no código para uma integração futura, mas não é usado por padrão.
@@ -101,12 +102,17 @@ Valores são calculados em centavos. Antes de receber dinheiro real, confirme co
 - **Regras da casa**: horários de entrada, saída e silêncio, pets, crianças, fumo, festas e um texto livre. Os horários entram nas mensagens automáticas e na operação do dia.
 - **Termos de uso** (`/termos`, `terms-text.js`, `site-rules.js`): texto padrão em três idiomas, editável pelo master em **Admin → Termos e empresa**. Cada mudança cria uma versão. O aceite fica registrado com versão, data e contexto ao criar a conta, reservar e anunciar. O texto é um ponto de partida e precisa da revisão de um advogado.
 
+## País e fuso de cada imóvel
+
+- **País** (`src/places.js`): código ISO no anúncio, preenchido pela busca de endereço e ajustável pelo anfitrião. Aparece nos cartões, na página do imóvel, na busca (`?pais=PT`) e nos destinos. Imóveis antigos, sem o campo, são do Brasil.
+- **Fuso**: calculado no servidor pelo ponto do mapa (`@photostructure/tz-lookup`) e guardado na reserva. O dia de hoje, os prazos de cancelamento, a entrada, a saída, os lembretes e o guia seguem o relógio do lugar. O financeiro e os relatórios seguem Brasília.
+
 ## Automações e integrações
 
 No [painel de Automações](http://localhost:4173/admin?aba=automacoes), use **Regras** para escolher canais, editar os modelos e ajustar a antecedência dos lembretes de 0 a 30 dias. Confira o texto em **Mensagens → Detalhes**. Regras pausadas ignoram os avisos que vencem durante a pausa. O painel exibe até 1.500 registros e permite filtrar e exportar em CSV.
 
 - **Reserva e financeiro** geram avisos de confirmação, alteração, cancelamento, pagamento liquidado e devolução. Ao mudar a reserva, os lembretes antigos perdem a validade. A atualização do sistema preserva os dados e não repete confirmações ou pagamentos históricos.
-- **Lembretes** usam o horário de Brasília. O padrão para saldo pendente é três dias antes da entrada às 9h. A situação da reserva e o saldo são conferidos novamente antes do envio. O aviso de chegada sai na véspera às 10h e o de saída na véspera às 17h. Se escolher o dia da saída, o lembrete sai às 8h.
+- **Lembretes** usam o horário do lugar do imóvel. O padrão para saldo pendente é três dias antes da entrada às 9h. A situação da reserva e o saldo são conferidos novamente antes do envio. O aviso de chegada sai na véspera às 10h e o de saída na véspera às 17h. Se escolher o dia da saída, o lembrete sai às 8h.
 - **Check-in** permite salvar orientações por imóvel. O guia fica disponível para o titular em [Minhas viagens](http://localhost:4173/viagens) das 10h da véspera até o check-out registrado ou o horário de saída do imóvel. Mantenha senhas permanentes fora dos textos. O conteúdo do guia não é enviado aos provedores.
 - **Pesquisas** recebe nota de 1 a 5 e comentário privado, com uma resposta por estadia. O convite sai na baixa da saída ou duas horas depois do horário de saída se a pessoa ainda não respondeu. Filtre as pendências, marque as análises concluídas e exporte o CSV.
 - **Mensagens e Preferências** ficam em Minhas viagens. O hóspede recebe avisos internos e pode autorizar ou revogar e-mail e WhatsApp separadamente. Informe o telefone com código do país. Ative os canais antes de reservar para receber a confirmação externa.

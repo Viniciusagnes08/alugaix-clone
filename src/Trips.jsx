@@ -5,10 +5,11 @@ import './host.css';
 import { cash, GuestBill, useFinance } from './Payments';
 import React, { useState } from 'react';
 import { useSite, Modal } from './Store';
-import { readRequests, removeRequest, nightsBetween, todayISO } from './booking';
+import { readRequests, removeRequest, nightsBetween } from './booking';
 import { money } from './data';
 import { Approx } from './Currency';
 import { br } from './reports';
+import { placeName, todayAt } from './places';
 import CancelTrip from './CancelTrip';
 import { arrival, leaving, policyNames } from './HouseRules';
 const full = (s) => br(s);
@@ -29,8 +30,8 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
     tabs.find(([k])=>k===requested)?.[0]||'inicio';
   const [filter,choose]=useState(created&&sim.some(r=>r.id===created)?'local':'');
   const go=k=>navigate('/viajante?aba='+k);
-  const today=todayISO();
-  const active=r=>!r.cancelled&&!r.departure&&r.end>=today;
+  const dayOf=r=>r.zone?todayAt({timezone:r.zone}):todayAt(list.find(s=>s.id===r.stayId));
+  const active=r=>!r.cancelled&&!r.departure&&r.end>=dayOf(r);
   const next=mine.filter(active).sort((a,b)=>a.start.localeCompare(b.start));
   const past=mine.filter(r=>!r.cancelled&&!active(r)).sort((a,b)=>b.end.localeCompare(a.end));
   const local=sim.map(r=>({...r,local:true}));
@@ -78,7 +79,7 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
         {tab==='pagamentos'&&<p className="vh-muted">Os totais excluem simulações e imóveis de exemplo.</p>}
       </div>:<h1>Minhas viagens</h1>}
       {user&&['inicio','viagens'].includes(tab)&&<GuestCenter messages={messages} list={list} mine={mine} />}
-      {tab==='inicio'&&next.length>0&&<div className="vh-line"><h2>{next[0].start<=today?'Sua estadia':'Próxima viagem'}</h2>
+      {tab==='inicio'&&next.length>0&&<div className="vh-line"><h2>{next[0].start<=dayOf(next[0])?'Sua estadia':'Próxima viagem'}</h2>
         <button className="plain" onClick={()=>go('viagens')}>Ver viagens →</button></div>}
       {tab==='favoritos'&&list.some(s=>localLikes.includes(s.id)&&!likes.includes(s.id))&&
         <details className="vh"><summary>Favoritos salvos somente neste navegador</summary>
@@ -117,9 +118,9 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
                     ? 'Simulação neste navegador'
                     : r.cancelled
                       ? 'Cancelada'
-                      : r.departure || r.end < todayISO()
+                      : r.departure || r.end < dayOf(r)
                         ? 'Concluída'
-                        : finance?.accounts.find((a) => a.id === r.id)?.deadline?'Aguardando pagamento':r.start<=today?'Em viagem':'Confirmada'}
+                        : finance?.accounts.find((a) => a.id === r.id)?.deadline?'Aguardando pagamento':r.start<=dayOf(r)?'Em viagem':'Confirmada'}
                   {stay.demo ? ' · Imóvel de exemplo' : ''}
                 </span>
                 <h2>{stay.name}</h2>
@@ -135,10 +136,10 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
                         <br />
                       </>
                     )}
-                    {stay.area}, {stay.city}
+                    {placeName(stay)}
                   </p>
                 )}
-                {r.policy && !r.cancelled && r.start >= today && <p>Cancelamento: {policyNames[r.policy]}</p>}
+                {r.policy && !r.cancelled && r.start >= dayOf(r) && <p>Cancelamento: {policyNames[r.policy]}</p>}
                 <strong>{money(r.total ?? stay.price * nights)}</strong> <Approx value={r.total ?? stay.price * nights} />
                 {!r.local && (
                   <GuestBill
@@ -157,7 +158,7 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
                       navigate(
                         '/imovel/' +
                           stay.id +
-                          (r.cancelled || r.start < todayISO()
+                          (r.cancelled || r.start < dayOf(r)
                             ? ''
                             : '?entrada=' + r.start + '&saida=' + r.end + '&hospedes=' + r.guests),
                       )
@@ -165,7 +166,7 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
                   >
                     Ver imóvel
                   </button>
-                  {(r.local || (!r.cancelled && !r.arrival && r.start >= todayISO())) && (
+                  {(r.local || (!r.cancelled && !r.arrival && r.start >= dayOf(r))) && (
                     <button
                       onClick={() => setSelected(r)}
                     >

@@ -16,7 +16,6 @@ import './messages.css';
 export const stamp = (n) =>
   n
     ? new Date(n).toLocaleString('pt-BR', {
-        timeZone: 'America/Sao_Paulo',
         dateStyle: 'short',
         timeStyle: 'short',
       })

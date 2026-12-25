@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Modal, useSite } from './Store';
-import { todayISO, addDays, available, rate, quote } from './rules';
+import { addDays, available, rate, quote } from './rules';
+import { todayAt, visitorToday } from './places';
 import { formatDate } from './booking';
 import { money } from './data';
 const monthOf = (s) => new Date(s.slice(0, 7) + '-01T12:00:00');
 const shift = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1, 12);
 export default function BookingCalendar({ start, end, onChange, onClose, stay, checkout = false, inline = false }) {
   const { ranges } = useSite(),
-    today = todayISO(),
+    // A listing follows the date of its own place; the general search follows the visitor's.
+    today = stay ? todayAt(stay) : visitorToday(),
     limit = addDays(today, 730);
   const [month, setMonth] = useState(() => monthOf(start >= today && start < limit ? start : today));
   const usable =

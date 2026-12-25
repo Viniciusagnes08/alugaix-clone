@@ -1,4 +1,5 @@
 import { available, normalize, nightsBetween, quote, addDays, todayISO } from './rules.js';
+import { countries, countryName, countryOf, todayAt } from './places.js';
 export { available, todayISO, addDays, nightsBetween } from './rules.js';
 const STORAGE_KEY = 'nostay-demo-requests-v1';
 export function formatDate(iso, fallback = 'Quando?') {
@@ -67,6 +68,7 @@ export function readFilters(path) {
     features: params.getAll('item'),
     order: params.get('ordem') || '',
     city: params.get('cidade') || '',
+    country: countries.includes(params.get('pais')) ? params.get('pais') : '',
     query: params.get('q') || '',
     start: nightsBetween(start, end) ? start : '',
     end: nightsBetween(start, end) ? end : '',
@@ -78,6 +80,7 @@ export function searchURL(f) {
   const p = new URLSearchParams();
   for (const [key, value] of Object.entries({
     cidade: f.city,
+    pais: f.country,
     q: f.query?.trim(),
     entrada: f.start,
     saida: f.end,
@@ -93,15 +96,16 @@ export function searchURL(f) {
   f.features?.forEach((x) => p.append('item', x));
   return '/buscar' + (p.size ? '?' + p : '');
 }
-export function filterStays(list, f, rows = [], today = todayISO()) {
-  if (f.start && f.end > addDays(today, 730)) return [];
+export function filterStays(list, f, rows = [], today) {
+  if (f.start && f.end > addDays(today || todayISO(), 730)) return [];
   const terms = normalize(f.query).split(/\s+/);
   const cost = (s) => quote(s, f.start, f.end)?.total ?? s.price;
   const out = list.filter((s) => {
     if(s.paused)return false;
-    const title = normalize([s.name, s.city, s.area].join(' '));
+    const title = normalize([s.name, s.city, s.area, countryName(countryOf(s))].join(' '));
     return (
       (!f.city || normalize(f.city) === normalize(s.city)) &&
+      (!f.country || f.country === countryOf(s)) &&
       terms.every((t) => title.includes(t)) &&
       (!f.guests || s.guests >= f.guests) &&
       (!f.rooms || s.rooms >= f.rooms) &&
@@ -110,7 +114,7 @@ export function filterStays(list, f, rows = [], today = todayISO()) {
       (!f.min || s.price >= Number(f.min)) &&
       (!f.max || s.price <= Number(f.max)) &&
       (!f.features?.length || f.features.every((x) => s.features.includes(x))) &&
-      (!f.start || (available(s.id, f.start, f.end, rows, today) && !!quote(s, f.start, f.end)))
+      (!f.start || (available(s.id, f.start, f.end, rows, today || todayAt(s)) && !!quote(s, f.start, f.end)))
     );
   });
   if (f.order === 'menor' || f.order === 'maior')

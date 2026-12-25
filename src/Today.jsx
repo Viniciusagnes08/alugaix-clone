@@ -3,17 +3,17 @@ import { LogIn, LogOut, Brush, CircleAlert, ChevronRight, Check, CalendarDays } 
 import { useAdmin } from './Admin';
 import { Modal, request } from './Store';
 import { useFinance, cash } from './Payments';
-import { todayISO } from './rules';
+import { todayISO, zoned } from './rules';
 import { br } from './reports';
 import { hourText, houseOf } from './policies';
 import { arrival, leaving } from './HouseRules';
+import { todayAt, zoneOf } from './places';
 import './today.css';
 
 const stages = { waiting: 'Pendente', working: 'Em andamento', ready: 'Pronto' };
-const time = (stamp) => new Date(stamp).toLocaleTimeString('pt-BR', {
-  timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit',
-});
-const localDay = (stamp) => todayISO(new Date(stamp));
+// Every time on this board is the local time of the place.
+const time = (stamp, stay) => new Date(stamp).toLocaleTimeString('pt-BR', { timeZone: zoneOf(stay), hour: '2-digit', minute: '2-digit' });
+const localDay = (stamp, stay) => todayISO(new Date(stamp), zoneOf(stay));
 const shortDate = (day) => br(day).slice(0, 5);
 const at = (b, key) => hourText(houseOf(b.house)[key]);
 
@@ -44,8 +44,8 @@ function Cleaning({ task, stay, next, close }) {
         <label>Responsável
           <input name="assignee" required maxLength={80} defaultValue={task.assignee} placeholder="Nome da pessoa ou equipe" />
         </label>
-        <label>Prazo (horário de Brasília)
-          <input type="datetime-local" name="due" required defaultValue={task.due || todayISO() + 'T14:00'} />
+        <label>Prazo (horário do imóvel)
+          <input type="datetime-local" name="due" required defaultValue={task.due || todayAt(stay) + 'T14:00'} />
         </label>
         <label>Situação
           <select name="stage" defaultValue={task.stage}>
@@ -59,16 +59,17 @@ function Cleaning({ task, stay, next, close }) {
   );
 }
 
-function agenda(selected, data, accounts, today) {
+function agenda(selected, data, accounts) {
   const bills = new Map(accounts.map((a) => [a.id, a]));
   const tasks = new Map(data.cleaning.map((t) => [t.booking, t]));
   const conflicts = new Set(data.conflicts);
   const rows = [];
   for (const stay of selected) {
+    const today = todayAt(stay);
     const bookings = data.bookings.filter((b) => b.stayId === stay.id && b.user);
     const visits = bookings.filter((b) => !b.cancelled).reverse();
     const arrivals = visits.filter((b) => b.start === today);
-    const departures = visits.filter((b) => b.departure ? localDay(b.departure) === today :
+    const departures = visits.filter((b) => b.departure ? localDay(b.departure, stay) === today :
       b.end === today || (b.arrival && b.end < today));
     const previous = arrivals.length && visits.findLast((b) => b.end <= today && b.departure);
     const jobs = visits.filter((b) => tasks.has(b.id) &&
@@ -81,13 +82,13 @@ function agenda(selected, data, accounts, today) {
     for (const b of jobs) {
       const task = tasks.get(b.id);
       if (task.stage === 'ready') continue;
-      const late = task.due && Date.parse(task.due + ':00-03:00') < Date.now();
+      const late = task.due && zoned(task.due.slice(0, 10), task.due.slice(11), zoneOf(stay)) < Date.now();
       const turnover = arrivals.some((a) => a.start >= b.end);
       if (late || turnover || !task.assignee)
         alerts.push({ b, task, label: late ? 'Limpeza atrasada' : turnover ? 'Limpeza antes da entrada' : 'Limpeza sem responsável' });
     }
     for (const b of departures) {
-      if (!b.departure && (b.end < today || (b.end === today && time(Date.now()) >= houseOf(b.house).checkout))) alerts.push({ b, label: 'Saída atrasada' });
+      if (!b.departure && (b.end < today || (b.end === today && time(Date.now(), stay) >= houseOf(b.house).checkout))) alerts.push({ b, label: 'Saída atrasada' });
       else if (!b.departure && arrivals.some((a) => a.start >= b.end))
         alerts.push({ b, label: 'Saída pendente · nova entrada hoje' });
     }
@@ -104,8 +105,7 @@ export default function Today() {
   const [filter, setFilter] = useState('');
   const [edit, setEdit] = useState(null);
   const [guide, setGuide] = useState(null);
-  const today = todayISO();
-  const rows = agenda(selected, data, billing?.accounts || [], today);
+  const rows = agenda(selected, data, billing?.accounts || []);
   const cards = [
     ['departures', 'Saídas', LogOut, (b) => b.departure],
     ['jobs', 'Limpezas', Brush, (b) => data.cleaning.some((t) => t.booking === b.id && t.stage === 'ready')],
@@ -156,7 +156,7 @@ export default function Today() {
                 {departures.map((b) => (
                   <button key={b.id} onClick={() => detail(b)}>
                     <b>{users[b.user].name}</b>
-                    <small>{b.departure ? 'Saiu às ' + time(b.departure) : b.arrival ? 'Até as ' + at(b, 'checkout') + ' · Registrar ›' : 'Sem check-in ›'}</small>
+                    <small>{b.departure ? 'Saiu às ' + time(b.departure, stay) : b.arrival ? 'Até as ' + at(b, 'checkout') + ' · Registrar ›' : 'Sem check-in ›'}</small>
                   </button>
                 ))}
                 {!departures.length && '—'}
@@ -170,7 +170,7 @@ export default function Today() {
                       <span className={'today-stage ' + task.stage}>
                         {task.stage === 'ready' && <Check size={13} />}{stages[task.stage]} <ChevronRight size={13} />
                       </span>
-                      <small>{task.assignee ? task.assignee + ' · ' + (day === today ? '' : shortDate(day) + ' ') + task.due.slice(11) : 'Definir responsável'}</small>
+                      <small>{task.assignee ? task.assignee + ' · ' + (day === todayAt(stay) ? '' : shortDate(day) + ' ') + task.due.slice(11) : 'Definir responsável'}</small>
                     </button>
                   );
                 })}
@@ -183,7 +183,7 @@ export default function Today() {
                     <React.Fragment key={b.id}>
                       <button onClick={() => detail(b)}>
                         <b>{users[b.user].name}</b>
-                        <small>{b.arrival ? 'Entrou às ' + time(b.arrival) : 'A partir das ' + at(b, 'checkin') + ' · Registrar ›'}</small>
+                        <small>{b.arrival ? 'Entrou às ' + time(b.arrival, stay) : 'A partir das ' + at(b, 'checkin') + ' · Registrar ›'}</small>
                         {bill && <small>{bill.due ? 'Saldo ' + cash(bill.due) : bill.status}</small>}
                       </button>
                       <button className="today-guide" onClick={() => setGuide({ stay, instructions })}>

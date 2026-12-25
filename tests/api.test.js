@@ -64,6 +64,7 @@ test('contas, imóvel, fotos, disputa por datas e persistência', async (t) => {
   await a('login', user, 200);
   const listing = {
     name: 'Loft teste',
+    country: 'BR',
     city: 'Toledo',
     area: 'Centro',
     description: 'Vista para o lago',

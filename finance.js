@@ -1,5 +1,6 @@
 import {migratePix,internalPix} from './pix.js';
 import {migrateBank,bankLink} from './bank-link.js';
+import { cardLink, migrateCard } from './card-link.js';
 import {migratePayouts,payouts} from './payouts.js';
 import { randomUUID } from 'node:crypto';
 import { record } from './admin.js';
@@ -11,6 +12,7 @@ export function migrateFinance(db) {
   migratePayouts(db);
   migratePix(db);
   migrateBank(db);
+  migrateCard(db);
   db.exec(`CREATE TABLE IF NOT EXISTS policies(stay INTEGER PRIMARY KEY REFERENCES listings,deposit INTEGER NOT NULL,commission INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS contracts(booking TEXT PRIMARY KEY REFERENCES bookings,owner INTEGER REFERENCES users,deposit INTEGER NOT NULL,commission INTEGER NOT NULL,demo INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS movements(
@@ -33,7 +35,7 @@ export function migrateFinance(db) {
   if (!db.prepare('PRAGMA table_info(movements)').all().some((c) => c.name === 'back'))
     db.exec('ALTER TABLE movements ADD COLUMN back INTEGER NOT NULL DEFAULT 0 CHECK(back>=0)');
 }
-export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecret, bankOptions, reauth = () => {}, holdHours = 0 }) {
+export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecret, bankOptions, cardSecret, cardOptions, base = '', reauth = () => {}, holdHours = 0 }) {
   const find = (id) =>
     typeof id === 'string' && db.prepare('SELECT * FROM movements WHERE id=?').get(id);
   const rows = (id) => db.prepare('SELECT * FROM movements WHERE booking=? ORDER BY rowid DESC').all(id);
@@ -60,12 +62,14 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
     );
   const requireProvider = (m) =>
     check(gateway && gateway.mode === m.mode, 'O ambiente do provedor mudou. Confira a configuração.');
-  const bank=bankLink({db,check,transaction,find,save,received:(booking)=>{
-    // One credit settles the booking: close any other code still open for it.
+  // One credit settles the booking: close any other code still open for it.
+  const received=(booking)=>{
     const r=contract(booking);
     if(!summarize(r,rows(booking),todayISO()).due)closeOpen(booking,null,'Reserva já paga');
-  },secret:gateway?null:bankSecret,options:bankOptions});
-  const pix=internalPix({db,check,log,save,bank});
+  };
+  const bank=bankLink({db,check,transaction,find,save,received,secret:gateway?null:bankSecret,options:bankOptions});
+  const card=cardLink({db,check,transaction,find,save,received,secret:gateway?null:cardSecret,base,options:cardOptions});
+  const pix=internalPix({db,check,log,save,bank,card});
   const mode=()=>gateway?.mode||(pix.ways().length?'internal':'offline');
   // Hours to pay and the moment that rule started: the panel setting wins over the environment.
   const hold=()=>{const s=pix.settings();return s.since?s:{hold:holdHours,since:0}};
@@ -83,7 +87,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
     return gateway?.mode==='sandbox'?'offline':mode();
   };
   function account(r, isAdmin) {
-    const all = rows(r.id).map(m=>m.mode==='internal'?{...m,pix:pix.order(m.id)}:m),
+    const all = rows(r.id).map(m=>m.mode==='internal'?{...m,pix:pix.order(m.id)||card.order(m.id)}:m),
       summary = summarize(r, all, todayISO());
     const mode = environment(r, all);
     const common = {
@@ -167,7 +171,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
   }
   function giveBack(m, cents, actor, reason) {
     const done = db
-      .prepare("UPDATE movements SET back=back+?,returned=?,reason=?,updated=? WHERE id=? AND updated=? AND state='paid' AND back+?<cents")
+      .prepare("UPDATE movements SET back=back+?,returned=?,reason=?,updated=? WHERE id=? AND updated=? AND state IN ('paid','confirmed') AND back+?<cents")
       .run(cents, todayISO(), reason, new Date().toISOString(), m.id, m.updated, cents).changes;
     check(done, 'O lançamento mudou. Atualize os dados.');
     log(actor, 'Devolução parcial', m, (cents / 100).toFixed(2) + ' · ' + reason);
@@ -300,11 +304,19 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
     const who = r && r.user === user.id && !r.demo ? bank.payer(b, user, ip) : null;
     const m = transaction(() => {
       const move=start(b,user);
-      if(move.mode==='internal'){if(who)bank.reserve(move);else pix.issue(move);}
+      if(move.mode==='internal'){if(who)bank.reserve(move);else if(move.method==='CREDIT_CARD')card.reserve(move);else pix.issue(move);}
       auto.enroll(move);
       return move;
     });
     if (who && m.mode === 'internal') return bank.issue(m, who).catch((e) => fallback(m, e));
+    if (m.mode === 'internal' && m.method === 'CREDIT_CARD') {
+      const stay = db.prepare('SELECT l.data,b.start,b.end FROM bookings b JOIN listings l ON l.id=b.stayId WHERE b.id=?').get(m.booking);
+      const day = (d) => d.split('-').reverse().join('/');
+      return card.issue(m, { title: JSON.parse(stay.data).name + ' · ' + day(stay.start) + ' - ' + day(stay.end), user }).catch(() => {
+        card.drop(m);
+        fail('O pagamento com cartão está fora do ar neste momento. Tente de novo ou escolha outra forma.', 502);
+      });
+    }
     return dispatch(m,user,b);
   }
   // Nobody saw a code yet, so it is safe to use the platform's own Pix key or to give up.
@@ -346,18 +358,20 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
     const payout = m.kind === 'payout';
     if (payout || b.action === 'refund' || b.remote) admin(user);
     if (b.action === 'sync' && m.mode === 'internal') {
+      if (m.method === 'CREDIT_CARD') return card.look(m.id, 4000).catch(() => fail('A página do cartão não respondeu. Tente de novo em alguns minutos.', 502));
       check(pix.order(m.id)?.provider && bank.active());
       return bank.look(m.id, 4000).catch(() => fail('O PicPay não respondeu. Tente de novo em alguns minutos.', 502));
     }
     if (b.action === 'sync') return sync(m, user.id, b.remote);
     if (b.action === 'pix') {
       check((m.method === 'PIX' || m.mode === 'internal') && !payout && !r.cancelled && m.state === 'pending');
-      if(m.mode==='internal')return pix.qr(m);
+      if(m.mode==='internal')return m.method==='CREDIT_CARD'?card.link(m.id):pix.qr(m);
       if(m.mode==='demo')return pix.sample();
       requireProvider(m);
       const { encodedImage, payload, expirationDate } = await gateway.pix(m);
       return { encodedImage, payload, expirationDate };
     }
+    if (m.mode === 'internal' && m.method === 'CREDIT_CARD' && b.action === 'void' && m.state === 'pending') return card.close(m);
     if(m.mode==='internal'&&b.action!=='refund')return transaction(()=>pix.reconcile(b,user,find(m.id),contract(m.booking)));
     if (b.action === 'simulate') {
       check(
@@ -386,7 +400,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
       check(typeof b.reason === 'string' && b.reason.trim().length >= 4 && b.reason.length < 300, 'Informe o motivo ou o comprovante.');
       check(own || b.cents === m.cents, 'Faça a devolução parcial no provedor e confira o lançamento.');
       check(!m.returnRef, 'Desfaça a conciliação da devolução anterior antes de registrar outra.');
-      if (own && m.state === 'paid' && b.cents < left) return transaction(() => giveBack(m, b.cents, user.id, b.reason.trim()));
+      if (own && b.cents < left) return transaction(() => giveBack(m, b.cents, user.id, b.reason.trim()));
     }
     const reason = refund ? b.reason.trim() : '';
     if (['manual','demo','internal'].includes(m.mode))
@@ -577,11 +591,12 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
       res.json({ ok: true });
     },
     watchBank: bank.watch,
+    watchCard: card.watch,
     async view(req, res) {
       const u = req.account,
         all = req.query.admin === '1';
       if (all) admin(u);
-      if (req.query.watch === '1') await bank.peek(u.id);
+      if (req.query.watch === '1') await Promise.all([bank.peek(u.id), card.peek(u.id)]);
       const list = db
         .prepare(
           'SELECT id FROM bookings WHERE user IS NOT NULL AND (user=? OR ?=1) ORDER BY rowid DESC',
@@ -624,6 +639,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
         ways:gateway?undefined:pix.ways(),
         instant:bank.active(),
         bank:all&&u.master&&!gateway?bank.view():undefined,
+        card:all&&u.master&&!gateway?card.view():undefined,
         receiver:all&&u.master&&!gateway?pix.receiver()||null:undefined,
         wire:all&&u.master&&!gateway?pix.wire()||null:undefined,
         hold:all&&u.master&&!gateway?hold().hold:undefined,
@@ -641,6 +657,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
       if(b.action==='configurePix'&&!gateway)transaction(()=>{reauth(req);pix.setup(b,user)});
       else if(b.action==='configureWire'&&!gateway)transaction(()=>{reauth(req);pix.setupWire(b,user)});
       else if(b.action==='configureBank'&&!gateway){transaction(()=>reauth(req));await bank.setup(b,user);}
+      else if(b.action==='configureCard'&&!gateway){transaction(()=>reauth(req));await card.setup(b,user);}
       else if(b.action==='configureHold'&&!gateway)transaction(()=>pix.setupHold(b,user));
       else if(b.action==='statement')result=statement(b,user);
       else if(b.action==='payoutQr')result=await payoutQr(b,user);

@@ -1,6 +1,6 @@
-import { addDays, nightsBetween, todayISO } from './rules.js';
+import { addDays, homeZone, nightsBetween, todayISO } from './rules.js';
 export const br = (s) => s.split('-').reverse().join('/');
-export function status(r, today = todayISO()) {
+export function status(r, today = todayISO(new Date(), r.zone || homeZone)) {
   if (r.cancelled) return 'Cancelada';
   if (!r.user) return 'Bloqueio';
   if (r.departure) return 'Saída registrada';

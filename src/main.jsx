@@ -28,6 +28,7 @@ import { Login } from './Account';
 import { money } from './data';
 import { searchURL } from './booking';
 import { todayISO } from './rules';
+import { countryName, countryOf, placeName } from './places';
 import EnhancedSearchBar from './EnhancedSearchBar';
 import EnhancedSearchResults from './EnhancedSearchResults';
 import EnhancedDetail from './EnhancedDetail';
@@ -120,9 +121,7 @@ function Card({ stay, navigate, query = '', price, active, onHover }) {
             </span>
           ) : null}
         </div>
-        <p className="card-meta">
-          {stay.area}, {stay.city}
-        </p>
+        <p className="card-meta">{placeName(stay)}</p>
         <p className="card-meta">
           {stay.guests} hóspedes · {stay.rooms} quarto{stay.rooms > 1 ? 's' : ''} · {stay.beds} cama
           {stay.beds > 1 ? 's' : ''}
@@ -209,7 +208,7 @@ const categories = [
 ];
 
 function QuickSearch({ cities, navigate }) {
-  const [city, setCity] = useState('');
+  const [place, setPlace] = useState('');
   const [guests, setGuests] = useState(2);
   return (
     <form
@@ -217,15 +216,18 @@ function QuickSearch({ cities, navigate }) {
       role="search"
       onSubmit={(e) => {
         e.preventDefault();
-        navigate(searchURL({ city, guests, features: [] }));
+        const [country, city] = place.split('|');
+        navigate(searchURL({ city, country, guests, features: [] }));
       }}
     >
       <label>
         <span>Destino</span>
-        <select value={city} onChange={(e) => setCity(e.target.value)}>
-          <option value="">Todas as cidades</option>
-          {cities.map(([name]) => (
-            <option key={name}>{name}</option>
+        <select value={place} onChange={(e) => setPlace(e.target.value)}>
+          <option value="">Todos os destinos</option>
+          {cities.map(({ key, city, country }) => (
+            <option key={key} value={key}>
+              {city}, {countryName(country)}
+            </option>
           ))}
         </select>
       </label>
@@ -251,8 +253,12 @@ function Home({ navigate }) {
   const stays = list.filter((s) => !s.paused);
   const cities = useMemo(() => {
     const map = new Map();
-    for (const s of stays) map.set(s.city, [...(map.get(s.city) || []), s]);
-    return [...map.entries()].sort((a, b) => b[1].length - a[1].length);
+    for (const s of stays) {
+      const key = countryOf(s) + '|' + s.city;
+      if (!map.has(key)) map.set(key, { key, city: s.city, country: countryOf(s), items: [] });
+      map.get(key).items.push(s);
+    }
+    return [...map.values()].sort((a, b) => b.items.length - a.items.length);
   }, [list]);
   const art = stays.slice(0, 3);
   const spotlight = [...stays].sort((a, b) => b.rating - a.rating)[0];
@@ -347,17 +353,19 @@ function Home({ navigate }) {
             </div>
           </div>
           <div className="destinations">
-            {cities.map(([city, items]) => (
+            {cities.map(({ key, city, country, items }) => (
               <Link
-                key={city}
-                to={searchURL({ city, features: [] })}
+                key={key}
+                to={searchURL({ city, country, features: [] })}
                 navigate={navigate}
                 className="destination"
               >
                 <img src={items[0].image} alt="" loading="lazy" />
                 <span>
                   <MapPin size={16} aria-hidden="true" />
-                  <b>{city}</b>
+                  <b>
+                    {city}, {countryName(country)}
+                  </b>
                   {items.length} {items.length === 1 ? 'estadia' : 'estadias'} · a partir de{' '}
                   {money(Math.min(...items.map((s) => s.price)))}
                 </span>

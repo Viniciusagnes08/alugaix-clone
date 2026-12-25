@@ -5,8 +5,9 @@ import {MessageCircle,House, LayoutDashboard, CalendarDays, CalendarCheck, Walle
 import {request, useSite, Modal} from './Store';
 import {cash, useFinance} from './Payments';
 import {money} from './data';
-import {todayISO, addDays, nightsBetween, rate} from './rules';
+import {addDays, nightsBetween, rate} from './rules';
 import {br, status} from './reports';
+import {placeName, todayAt} from './places';
 import './host.css';
 
 const tabs = [
@@ -79,11 +80,11 @@ export default function Host({path,navigate}) {
     } catch(e){setError(e.message);return false;}
     finally{setBusy(false);}
   }
-  const today=todayISO();
+  const dayOf=r=>todayAt({timezone:r.zone});
   const name=id=>list.find(s=>s.id===id)?.name || 'Imóvel #'+id;
   const matches=r=>!stay || r.stayId===stay.id;
   const rows=(bookings||[]).filter(matches);
-  const upcoming=rows.filter(r=>!r.cancelled&&!r.departure&&(r.arrival||r.end>today));
+  const upcoming=rows.filter(r=>!r.cancelled&&!r.departure&&(r.arrival||r.end>dayOf(r)));
   const owned=(finance?.owned||[]).filter(matches);
   const accounts=owned.filter(a=>valid(a)&&(!month||a.start.startsWith(month))).sort((a,b)=>b.start.localeCompare(a.start));
   const ready=accounts.filter(a=>settled(a)&&a.ready);
@@ -102,9 +103,9 @@ export default function Host({path,navigate}) {
       <div><span className="vh-tag">{label(r)}</span><small>#{r.id.slice(0,8)}</small></div>
       <div className="vh-tools">
         {!r.cancelled&&!r.departure&&<>
-          {!r.arrival&&r.start<=today&&today<r.end&&<button disabled={busy} onClick={()=>setAsk({r,mode:'arrival'})}>Registrar entrada</button>}
+          {!r.arrival&&r.start<=dayOf(r)&&dayOf(r)<r.end&&<button disabled={busy} onClick={()=>setAsk({r,mode:'arrival'})}>Registrar entrada</button>}
           {!!r.arrival&&<button disabled={busy} onClick={()=>setAsk({r,mode:'departure'})}>Registrar saída</button>}
-          {!r.arrival&&r.start>=today&&
+          {!r.arrival&&r.start>=dayOf(r)&&
             <button disabled={busy} className="vh-cancel" onClick={()=>setAsk({r,mode:'cancel'})}>Cancelar reserva</button>}
         </>}
       </div>
@@ -117,7 +118,7 @@ export default function Host({path,navigate}) {
       <div>
         <span className={'vh-tag '+kind}>{text}</span>
         <h3>{s.name}</h3>
-        <small>{s.area}, {s.city} · {s.guests} {s.guests>1?'hóspedes':'hóspede'}</small>
+        <small>{placeName(s)} · {s.guests} {s.guests>1?'hóspedes':'hóspede'}</small>
         <p><b>{money(s.price)}</b> / noite</p>
         {s.review?<p className="vh-hint"><Clock3 size={15} aria-hidden="true"/> A equipe está conferindo. Você ainda pode editar.</p>:
           tips.length>0&&<p className="vh-hint">{tips.join(' · ')}</p>}
@@ -132,8 +133,8 @@ export default function Host({path,navigate}) {
   const earningsTab=tab==='ganhos';
   const showFinancial=earningsTab||tab==='inicio';
   const todo=[
-    ...rows.filter(r=>!r.cancelled&&!r.arrival&&r.start<=today&&today<r.end).map(r=>[LogIn,'Registre a entrada de '+r.guest,name(r.stayId),()=>setAsk({r,mode:'arrival'})]),
-    ...rows.filter(r=>!r.cancelled&&r.arrival&&!r.departure&&r.end<=today).map(r=>[CircleCheck,'Registre a saída de '+r.guest,name(r.stayId),()=>setAsk({r,mode:'departure'})]),
+    ...rows.filter(r=>!r.cancelled&&!r.arrival&&r.start<=dayOf(r)&&dayOf(r)<r.end).map(r=>[LogIn,'Registre a entrada de '+r.guest,name(r.stayId),()=>setAsk({r,mode:'arrival'})]),
+    ...rows.filter(r=>!r.cancelled&&r.arrival&&!r.departure&&r.end<=dayOf(r)).map(r=>[CircleCheck,'Registre a saída de '+r.guest,name(r.stayId),()=>setAsk({r,mode:'departure'})]),
     ...(unread?.host?[[MessageCircle,'Responda às mensagens dos viajantes',unread.host+' sem leitura',()=>go('mensagens',null)]]:[]),
     ...(stay?[stay]:own).filter(s=>!s.review&&advice(s).length).slice(0,3).map(s=>[Pencil,'Complete o anúncio '+s.name,advice(s).join(' · '),()=>edit(s.id)]),
   ];
@@ -172,7 +173,7 @@ export default function Host({path,navigate}) {
       ]:[
         ['Imóveis publicados',(stay?[stay]:own).filter(s=>!s.paused).length],
         ['Reservas em aberto',bookings?upcoming.length:'—'],
-        ['Entradas hoje',bookings?upcoming.filter(r=>r.start===today&&!r.arrival).length:'—'],
+        ['Entradas hoje',bookings?upcoming.filter(r=>r.start===dayOf(r)&&!r.arrival).length:'—'],
         ['Liberado para repasse',cash(sum(owned.filter(a=>valid(a)&&settled(a)&&a.ready),'share'))]
       ]).map(([title,value])=><div key={title}><small>{title}</small><strong>{!finance&&typeof value==='string'?'—':value}</strong></div>)}
     </div>}
@@ -191,7 +192,7 @@ export default function Host({path,navigate}) {
       </>}
       {tab==='imoveis'&&properties(stay?[stay]:own)}
       {tab==='reservas'&&reservations(filtered)}
-      {tab==='calendario'&&stay&&<Calendar key={stay.id} {...{stay,send,busy,today,ranges,blocks}}/>}
+      {tab==='calendario'&&stay&&<Calendar key={stay.id} {...{stay,send,busy,ranges,blocks}} today={todayAt(stay)}/>}
       {earningsTab&&<>
         {finance&&own.length>0&&<Destination data={finance.payouts} reload={reloadMoney}/>}
         <p className="vh-muted">O valor bruto inclui reservas ainda não pagas. O líquido considera pagamentos recebidos menos taxas e comissão, sem valores em revisão. Em reservas canceladas, conta só o que não volta para o viajante. Os repasses fazem parte desse total. Simulações ficam fora do extrato.</p>

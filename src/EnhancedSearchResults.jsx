@@ -3,6 +3,7 @@ import { useSite, Modal } from './Store';
 import { readFilters, searchURL, filterStays, formatDate } from './booking';
 import { tr } from './i18n';
 import { amenities, quote } from './rules';
+import { countryName } from './places';
 const MapPanel = React.lazy(() => import('./SearchMap'));
 import { SlidersHorizontal, Map as MapIcon, List, X } from 'lucide-react';
 function Filters({ filters, close, navigate }) {
@@ -93,6 +94,7 @@ function Filters({ filters, close, navigate }) {
               set({
                 ...readFilters(''),
                 city: f.city,
+                country: f.country,
                 start: f.start,
                 end: f.end,
                 query: f.query,
@@ -119,7 +121,8 @@ export default function Results({ path, navigate, Card, Link }) {
   const items = useMemo(() => filterStays(list, f, ranges), [list, ranges, f]);
   const query = path.includes('?') ? path.slice(path.indexOf('?')) : '';
   const tags = {
-    city: f.city,
+    city: f.city && [f.city, f.country && countryName(f.country)].filter(Boolean).join(', '),
+    country: !f.city && f.country && countryName(f.country),
     query: f.query,
     start: f.start && formatDate(f.start) + ' – ' + formatDate(f.end),
     guests: f.guests && f.guests + (f.guests === 1 ? ' pessoa' : ' pessoas'),
@@ -176,7 +179,7 @@ export default function Results({ path, navigate, Card, Link }) {
               <button
                 key={key}
                 onClick={() =>
-                  navigate(searchURL({ ...f, [key]: '', end: key === 'start' ? '' : f.end }))
+                  navigate(searchURL({ ...f, [key]: '', ...(key === 'city' ? { country: '' } : {}), end: key === 'start' ? '' : f.end }))
                 }
               >
                 {val}

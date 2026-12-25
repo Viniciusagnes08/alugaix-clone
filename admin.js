@@ -83,6 +83,7 @@ export function installAdmin({
   amount,
   inbox,
   ending,
+  dayAt,
 }) {
   const person = (id) =>
     Number.isSafeInteger(id) &&
@@ -173,7 +174,7 @@ export function installAdmin({
   });
   api.get('/host/bookings', (req,res) => {
     const rows = db.prepare(`SELECT b.id,b.stayId,b.start,b.end,b.guests,b.total,b.cancelled,b.arrival,b.departure,
-      u.name AS guest, EXISTS(SELECT 1 FROM movements m WHERE m.booking=b.id AND m.state NOT IN ('void','refunded')) AS hasPayment
+      (SELECT zone FROM booking_rules WHERE booking=b.id) AS zone,u.name AS guest, EXISTS(SELECT 1 FROM movements m WHERE m.booking=b.id AND m.state NOT IN ('void','refunded')) AS hasPayment
       FROM bookings b JOIN listings l ON b.stayId=l.id JOIN contracts c ON c.booking=b.id
       JOIN users u ON b.user=u.id WHERE l.owner=? AND c.owner=l.owner ORDER BY b.start,b.id`).all(req.account.id);
     res.json({rows});
@@ -370,7 +371,7 @@ export function installAdmin({
     if (
       db
         .prepare('SELECT 1 FROM bookings WHERE stayId=? AND cancelled=0 AND end>? AND guests>?')
-        .get(b.id, todayISO(), b.guests)
+        .get(b.id, dayAt(stay), b.guests)
     )
       fail('Há uma reserva com mais hóspedes que o novo limite.', 409);
     const name = clean(b.name);
@@ -419,11 +420,11 @@ export function installAdmin({
     log('Limpeza · ' + labels[b.stage], 'Reserva ' + b.booking.slice(0, 8), assignee + ' · ' + due);
   });
   mutate('bookings', (b, actor, log) => {
-    const now = new Date().toISOString(),
-      today = todayISO();
+    const now = new Date().toISOString();
     const r =
       typeof b.id === 'string' &&
-      db.prepare('SELECT * FROM bookings WHERE id=? AND user IS NOT NULL').get(b.id);
+      db.prepare('SELECT b.*,q.zone FROM bookings b LEFT JOIN booking_rules q ON q.booking=b.id WHERE b.id=? AND b.user IS NOT NULL').get(b.id);
+    const today = dayAt({ timezone: r?.zone });
     const target = r ? 'Reserva ' + r.id.slice(0, 8) + ' · Imóvel #' + r.stayId : '';
     if (b.mode === 'settle') {
       const reason = clean(b.reason, 300);
@@ -467,7 +468,8 @@ export function installAdmin({
     const guest = person(user);
     if (!stay || !guest || guest.disabled || !integer(guests, 1, stay.guests))
       fail('Confira o imóvel, o hóspede e a capacidade.');
-    checkDates(start, end);
+    const local = dayAt(stay);
+    checkDates(start, end, local);
     const periods = db
       .prepare('SELECT stayId,start,end FROM bookings WHERE stayId=? AND cancelled=0 AND id<>?')
       .all(stayId, r?.id || '');
@@ -477,7 +479,7 @@ export function installAdmin({
           'SELECT 1 FROM external_nights e JOIN calendar_sources s ON e.source=s.id WHERE s.stay=? AND e.start<? AND e.end>?',
         )
         .get(stayId, end, start) ||
-      !available(stayId, start, end, periods)
+      !available(stayId, start, end, periods, local)
     )
       fail('Há noites indisponíveis neste período.', 409);
     const price = quote(stay, start, end);

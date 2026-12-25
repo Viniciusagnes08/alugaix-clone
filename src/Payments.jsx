@@ -10,7 +10,8 @@ import './payments.css';
 export const cash = (n) => money(n / 100);
 export const cents = (v) => Math.round(Number(v) * 100);
 // The guest reads the refund as something on its way; the team reads it as something to do.
-const guestStatus = (s) => (s === 'A devolver' ? 'Devolução em andamento' : tr(s));
+const guestStatus = (s) => (s === 'A devolver' ? 'Devolução em andamento' : s === 'A liquidar' ? tr('Pago') : tr(s));
+const providers = { picpay: 'PicPay', card: 'Stripe' };
 const endings = { guest: 'Cancelada pelo viajante', host: 'Cancelada pelo anfitrião', team: 'Cancelada pela equipe' };
 export function useFinance(admin = false, version, watch = false) {
   const { user } = useSite();
@@ -310,9 +311,10 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                   {m.state==='pending'&&(m.pix.reported?
                     <p role="status">Pagamento informado. Aguardando conferência no extrato. Não pague novamente.</p>:
                     !admin&&!a.cancelled&&!m.pix.provider&&<p>Confira o recebedor e o valor no banco. Após pagar, avise a equipe abaixo.</p>)}
-                  {admin&&m.pix.provider&&<small>{m.state==='pending'?'Cobrança no PicPay, com confirmação automática':'Cobrança no PicPay'}</small>}
-                  {admin&&m.pix.provider&&m.state==='review'&&<p>O PicPay não confirmou este valor. Confira no painel do PicPay e encerre a cobrança. Se o dinheiro entrou, registre como recebimento externo.</p>}
-                  {m.state==='pending'&&admin&&<button className="paygo" onClick={()=>start('confirmPix',m)}>Conferir crédito</button>}
+                  {admin&&m.pix.provider&&<small>{(m.state==='pending'?'Confirmação automática · ':'Cobrança · ')+providers[m.pix.provider]}</small>}
+                  {admin&&m.pix.available&&m.state==='confirmed'&&<small>Dinheiro liberado em {new Date(m.pix.available).toLocaleDateString('pt-BR')}</small>}
+                  {admin&&m.pix.provider&&m.state==='review'&&<p>O valor não foi confirmado. Confira no painel do provedor ({providers[m.pix.provider]}) e encerre a cobrança. Se o dinheiro entrou, registre como recebimento externo.</p>}
+                  {m.state==='pending'&&admin&&m.pix.provider!=='card'&&<button className="paygo" onClick={()=>start('confirmPix',m)}>Conferir crédito</button>}
                 </div>}
                 {m.state === 'pending' && !a.cancelled && m.kind === 'charge' && m.mode !== 'demo' && !m.pix?.reported && (
                   <>
@@ -539,7 +541,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                 </label>
               </>
             )}
-            {stage==='void'&&move.pix&&<label><input type="checkbox" name="checked" required/> {move.pix.provider?'Conferi esta cobrança no painel do PicPay.':'Conferi o extrato e não houve crédito. O código estático ainda pode ser pago pelo banco.'}</label>}
+            {stage==='void'&&move.pix&&<label><input type="checkbox" name="checked" required/> {move.pix.provider?'Conferi esta cobrança no painel do provedor.':'Conferi o extrato e não houve crédito. O código estático ainda pode ser pago pelo banco.'}</label>}
             {stage === 'void' && <p>Cancelar a cobrança de {cash(move.cents)} mantém a reserva.</p>}
             {stage === 'refund' && (
               <>

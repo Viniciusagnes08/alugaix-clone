@@ -12,7 +12,7 @@ import { rateLimit } from 'express-rate-limit';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { digest, hashPassword, matchesPassword, validOrigin } from './security.js';
-import { migrateMfa, mfaKey, payoutKey, bankKey, consumeMfaFactor } from './mfa-storage.js';
+import { migrateMfa, mfaKey, payoutKey, bankKey, cardKey, consumeMfaFactor } from './mfa-storage.js';
 import { migrateAccountTokens, issueAccountToken, consumeAccountToken } from './account-tokens.js';
 import { createChannels, migrateChannels } from './channels.js';
 import { campaigns as createCampaigns, migrateCampaigns } from './campaigns.js';
@@ -22,6 +22,8 @@ import { installContact, migrateContact } from './contact.js';
 import { migrateSite, siteRules } from './site-rules.js';
 import { cancellations, migrateCancellations } from './cancellations.js';
 import { houseHours, houseOf, policies } from './src/policies.js';
+import { countries, countryOf, todayAt } from './src/places.js';
+import tzlookup from '@photostructure/tz-lookup';
 import sharp from 'sharp';
 import { stays } from './src/data.js';
 import { withSamplePhotos } from './sample-photos.js';
@@ -34,8 +36,7 @@ const fail = (message, status = 400) => {
 const integer = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 const amount = (v) =>
   Number.isFinite(v) && v >= 0 && v <= 100000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
-function checkDates(start, end) {
-  const today = todayISO();
+function checkDates(start, end, today) {
   if (!validDate(start) || !validDate(end) || start < today || end <= start || end > addDays(today, 730))
     fail('Escolha datas válidas nos próximos dois anos.');
 }
@@ -64,6 +65,7 @@ function validateListing(b) {
     Math.abs(b.lng) > 180
   )
     fail('Marque o imóvel no mapa.');
+  if (!countries.includes(b.country)) fail('Escolha o país do imóvel.');
   if (!Array.isArray(b.features) || !b.features.every((x) => amenities.includes(x)))
     fail('Confira as comodidades.');
   const cancellation = b.cancellation ?? 'flexible';
@@ -74,6 +76,8 @@ function validateListing(b) {
     house: validateHouse(b.house ?? {}),
     lat: b.lat,
     lng: b.lng,
+    country: b.country,
+    timezone: tzlookup(b.lat, b.lng),
     price: b.price,
     cleaning: b.cleaning,
     features: b.features,
@@ -143,14 +147,16 @@ export function createApi(file, gateway = null, options = {}) {
     if (channels.accountReady() && !user.admin && !verifiedEmail(user))
       fail('Confirme seu e-mail em Minha conta antes de continuar.', 403);
   };
+  const clock = options.clock || Date.now;
+  const dayAt = (stay) => todayAt(stay, clock());
   const getStay = (id) => asStay(db.prepare('SELECT * FROM listings WHERE id=?').get(id));
   const ranges = () => {
-    const local = db
-      .prepare('SELECT stayId,start,end FROM bookings WHERE cancelled=0 AND end>?')
-      .all(todayISO());
+    // One day back, because the last night may not be over yet where the place is.
+    const from = addDays(todayISO(new Date(clock())), -1);
+    const local = db.prepare('SELECT stayId,start,end FROM bookings WHERE cancelled=0 AND end>?').all(from);
     return local.concat(
       externalRanges(db, local)
-        .filter((r) => r.end > todayISO())
+        .filter((r) => r.end > from)
         .map(({ stayId, start, end, external }) => ({ stayId, start, end, external })),
     );
   };
@@ -215,6 +221,9 @@ export function createApi(file, gateway = null, options = {}) {
     payoutSecret: payoutKey(env),
     bankSecret: bankKey(env),
     bankOptions: options.picpay,
+    cardSecret: cardKey(env),
+    cardOptions: options.card,
+    base: channels.base,
     reauth: (req) => requireMfa(req, req.account.id, Date.now()),
   });
   const site = siteRules({ db, transaction, fail, json: express.json({ limit: '300kb' }), clean, clock: options.clock });
@@ -279,7 +288,7 @@ export function createApi(file, gateway = null, options = {}) {
           .prepare(
             'SELECT b.id,b.stayId,b.start,b.end FROM bookings b JOIN listings l ON l.id=b.stayId WHERE l.owner=? AND b.user IS NULL AND b.cancelled=0 AND b.end>? ORDER BY b.start',
           )
-          .all(user.id, todayISO())
+          .all(user.id, addDays(todayISO(), -1))
       : [];
     res.json({
       payments: billing.mode(),
@@ -535,7 +544,7 @@ export function createApi(file, gateway = null, options = {}) {
     express.json({ limit: '256kb' }),
     billing.act,
   );
-  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount, inbox, ending });
+  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount, inbox, ending, dayAt });
   site.manage(api);
   api.use('/admin/automation', (req,res,next) => {
     if (!allowed(req.account,'automacoes')) fail('Módulo sem acesso.',403);
@@ -553,6 +562,11 @@ export function createApi(file, gateway = null, options = {}) {
     } catch {
       fail('A busca de endereço está indisponível. Marque o ponto no mapa.', 503);
     }
+  });
+  api.get('/places/zone', (req, res) => {
+    const [lat, lng] = [req.query.lat, req.query.lng].map((x) => (/^-?\d+(\.\d+)?$/.test(x) ? Number(x) : NaN));
+    if (!(Math.abs(lat) <= 85 && Math.abs(lng) <= 180)) fail('Marque o imóvel no mapa.');
+    res.json({ timezone: tzlookup(lat, lng) });
   });
   const photoLimit = [5, 20];
   const saveListing = [rateLimit({ limit: 30, windowMs: 600000 }), express.json({ limit: '18mb' })];
@@ -619,10 +633,11 @@ export function createApi(file, gateway = null, options = {}) {
         stay = asStay(row);
       const booked = db
         .prepare('SELECT max(guests) AS n FROM bookings WHERE stayId=? AND cancelled=0 AND end>?')
-        .get(id, todayISO()).n;
+        .get(id, dayAt(stay)).n;
       if (booked > fields.guests) fail('Há uma reserva com mais hóspedes que o novo limite.', 409);
       const moved =
         fields.city !== stay.city ||
+        fields.country !== countryOf(stay) ||
         Math.abs(fields.lat - stay.lat) > 0.02 ||
         Math.abs(fields.lng - stay.lng) > 0.02;
       const data = { ...stay, ...fields, photos: paths, image: paths[0] };
@@ -687,9 +702,9 @@ export function createApi(file, gateway = null, options = {}) {
           fail('Bloqueio não encontrado.', 404);
         return;
       }
-      checkDates(start, end);
+      checkDates(start, end, dayAt(stay));
       if (mode === 'block') {
-        if (!available(id, start, end, ranges())) fail('Já há noites ocupadas neste período.', 409);
+        if (!available(id, start, end, ranges(), dayAt(stay))) fail('Já há noites ocupadas neste período.', 409);
         db.prepare('INSERT INTO bookings(id,stayId,start,end) VALUES(?,?,?,?)').run(
           randomUUID(),
           id,
@@ -715,7 +730,7 @@ export function createApi(file, gateway = null, options = {}) {
         integer(stayId, 1, Number.MAX_SAFE_INTEGER) &&
         asStay(db.prepare('SELECT * FROM listings WHERE id=? AND paused=0').get(stayId));
       if (!stay || !integer(guests, 1, stay.guests)) fail('Confira o imóvel e o número de hóspedes.');
-      checkDates(start, end);
+      checkDates(start, end, dayAt(stay));
       requireVerified(req.account);
       const price = quote(stay, start, end);
       if (price.nights > limits.nights)
@@ -725,13 +740,13 @@ export function createApi(file, gateway = null, options = {}) {
           `SELECT count(*) AS n FROM bookings b WHERE b.user=? AND b.cancelled=0 AND b.arrival IS NULL AND b.end>?
            AND NOT EXISTS (SELECT 1 FROM movements m WHERE m.booking=b.id AND m.kind='charge' AND m.state IN ('paid','confirmed'))`,
         )
-        .get(req.account.id, todayISO()).n;
+        .get(req.account.id, dayAt(stay)).n;
       if (open >= limits.open)
         fail(
           'Você já tem ' + open + ' reservas aguardando pagamento. Pague ou cancele uma delas antes de reservar outra.',
           429,
         );
-      if (!available(stayId, start, end, ranges()))
+      if (!available(stayId, start, end, ranges(), dayAt(stay)))
         fail('Estas datas acabaram de ficar indisponíveis. Escolha outro período.', 409);
       if (price.total !== total) fail('O preço mudou. Revise o novo valor.', 409);
       db.prepare(
@@ -776,6 +791,7 @@ export function createApi(file, gateway = null, options = {}) {
     api,
     payHosts: billing.payHosts,
     watchBank: billing.watchBank,
+    watchCard: billing.watchCard,
     updateExchange: exchange.refresh,
     run: async () => {
       billing.expire();

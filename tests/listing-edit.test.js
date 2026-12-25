@@ -17,7 +17,7 @@ const picture = (n) =>
 test('edição completa do anúncio preserva o que o dono não controla', async (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'nostay-edit-'));
   const file = join(folder, 'test.sqlite');
-  const place = { display_name: 'Lisboa, Portugal', lat: '38.71667', lon: '-9.13333', address: { city: 'Lisboa', suburb: 'Chiado' } };
+  const place = { display_name: 'Lisboa, Portugal', lat: '38.71667', lon: '-9.13333', address: { city: 'Lisboa', suburb: 'Chiado', country_code: 'pt' } };
   const store = createApi(file, null, { geo: { wait: 0, fetcher: async () => new Response(JSON.stringify([place])) } });
   const app = express();
   app.use('/api', store.api);
@@ -52,11 +52,11 @@ test('edição completa do anúncio preserva o que o dono não controla', async 
   await other('register', { name: 'Outro', email: 'outro@example.org', password: randomUUID() }, 200);
   await owner('places?q=Li', undefined, 400);
   assert.deepEqual((await owner('places?q=Lisboa', undefined, 200)).rows, [
-    { label: 'Lisboa, Portugal', lat: 38.717, lng: -9.133, city: 'Lisboa', area: 'Chiado' },
+    { label: 'Lisboa, Portugal', lat: 38.717, lng: -9.133, country: 'PT', city: 'Lisboa', area: 'Chiado' },
   ]);
 
   const listing = {
-    name: 'Casa da Dona', city: 'Lisboa', area: 'Chiado', description: 'Perto do rio e do elétrico',
+    name: 'Casa da Dona', country: 'PT', city: 'Lisboa', area: 'Chiado', description: 'Perto do rio e do elétrico',
     guests: 3, beds: 2, rooms: 1, baths: 1, price: 90, cleaning: 10, lat: 38.717, lng: -9.133, features: ['Wi-Fi'],
   };
   const { id } = await owner('listings', { ...listing, photos: [1, 2, 3, 4, 5].map(picture), terms: 1 }, 201);

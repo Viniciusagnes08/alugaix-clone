@@ -274,7 +274,7 @@ body:has(dialog[open]) {
   line-height: 1.55;
 }
 .legend span,
-.deal:not(.selected):not(:disabled) {
+button.deal:not(.selected):not(:disabled) {
   color: #03765c;
 }
 .editor {

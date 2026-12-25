@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useSite, request } from './Store';
 import { searchURL } from './booking';
 import { normalize } from './rules';
+import { countryName, countryOf } from './places';
 import { CircleUserRound, LayoutDashboard, Menu, Search } from 'lucide-react';
 import BookingCalendar from './BookingCalendar';
 import Logo from './Logo';
@@ -45,15 +46,19 @@ export default function EnhancedSearchBar({ path, navigate, Link, work }) {
     setMobileSearch(false);
     navigate(searchURL(filters));
   };
-  const cities = [...new Set(list.map((s) => s.city))];
+  const unique = (items) => items.filter((x, i) => items.findIndex((y) => y.city === x.city && y.country === x.country) === i);
+  const cities = unique(list.map((s) => ({ city: s.city, country: countryOf(s) })));
+  const lands = [...new Set(cities.map((c) => c.country))];
+  const chosen = filters.query || filters.city || (filters.country && countryName(filters.country));
   const suggestions = [
-    ...cities.map((city) => ({ city, title: city, label: 'Cidade' })),
-    ...list.map((s) => ({ city: s.city, title: s.area, label: 'Bairro · ' + s.city })),
-    ...list.map((s) => ({ city: s.city, title: s.name, label: 'Imóvel · ' + s.city })),
+    ...(lands.length > 1 ? lands.map((country) => ({ city: '', country, title: countryName(country), label: 'País' })) : []),
+    ...cities.map(({ city, country }) => ({ city, country, title: city, label: 'Cidade · ' + countryName(country) })),
+    ...list.map((s) => ({ city: s.city, country: countryOf(s), title: s.area, label: 'Bairro · ' + s.city })),
+    ...list.map((s) => ({ city: s.city, country: countryOf(s), title: s.name, label: 'Imóvel · ' + s.city })),
   ]
     .filter(
       (x, i, l) =>
-        l.findIndex((y) => y.title === x.title && y.city === x.city) === i &&
+        l.findIndex((y) => y.title === x.title && y.city === x.city && y.country === x.country) === i &&
         normalize(x.title + ' ' + x.city).includes(normalize(filters.query)),
     )
     .slice(0, 8);
@@ -70,7 +75,7 @@ export default function EnhancedSearchBar({ path, navigate, Link, work }) {
     setMenu(false);
   };
   const summary = [
-    filters.query || filters.city || 'Para onde você vai?',
+    chosen || 'Para onde você vai?',
     filters.start
       ? `${formatDate(filters.start)}${filters.end ? ` – ${formatDate(filters.end)}` : ''}`
       : 'Qualquer data',
@@ -120,7 +125,7 @@ export default function EnhancedSearchBar({ path, navigate, Link, work }) {
                 aria-expanded={open === 'city'}
               >
                 <b>Onde</b>
-                <span>{filters.query || filters.city || 'Cidade ou imóvel'}</span>
+                <span>{chosen || 'Cidade ou imóvel'}</span>
               </button>
               <button
                 className="search-field"
@@ -177,7 +182,7 @@ export default function EnhancedSearchBar({ path, navigate, Link, work }) {
                   autoFocus
                   type="search"
                   value={filters.query}
-                  onChange={(event) => setFilters({ ...filters, city: '', query: event.target.value })}
+                  onChange={(event) => setFilters({ ...filters, city: '', country: '', query: event.target.value })}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') submit();
                   }}
@@ -187,7 +192,7 @@ export default function EnhancedSearchBar({ path, navigate, Link, work }) {
                 <div className="city-options">
                   <button
                     onClick={() => {
-                      setFilters({ ...filters, city: '', query: '' });
+                      setFilters({ ...filters, city: '', country: '', query: '' });
                       setOpen('');
                     }}
                   >
@@ -195,12 +200,13 @@ export default function EnhancedSearchBar({ path, navigate, Link, work }) {
                   </button>
                   {suggestions.map((x) => (
                     <button
-                      key={x.title + x.city}
+                      key={x.title + x.city + x.country}
                       onClick={() => {
                         setFilters({
                           ...filters,
                           city: x.city,
-                          query: x.title === x.city ? '' : x.title,
+                          country: x.country,
+                          query: !x.city || x.title === x.city ? '' : x.title,
                         });
                         setOpen('');
                       }}

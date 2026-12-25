@@ -6,6 +6,7 @@ import {
   CircleCheck,
   Clock3,
   Copy,
+  CreditCard,
   Globe,
   Info,
   Printer,
@@ -16,11 +17,13 @@ import {
 import { loginFor } from './Account';
 import { WhatsAppInvite } from './ContactPreferences';
 import { Approx, CurrencyNote } from './Currency';
+import { lang } from './i18n';
 import Logo from './Logo';
 import { request, useSite } from './Store';
 import { cash, useFinance } from './Payments';
 import { nightsBetween } from './booking';
 import { br } from './reports';
+import { placeName } from './places';
 import { todayISO } from './rules';
 import { arrival, policyNames } from './HouseRules';
 import './checkout.css';
@@ -48,6 +51,7 @@ function CopyRow({ label, text }) {
   );
 }
 
+const cardPage = (url) => typeof url === 'string' && url.startsWith('https://checkout.stripe.com/');
 const cpfMask = (text) =>
   text.replace(/\D/g, '').slice(0, 11).replace(/(\d{3})(?=\d)/, '$1.').replace(/(\d{3}\.\d{3})(?=\d)/, '$1.').replace(/(\.\d{3})(\d{1,2})$/, '$1-$2');
 
@@ -121,29 +125,42 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
   const demo = a.mode === 'demo';
   const partial = a.depositDue > 0 && a.depositDue < a.due;
   const [part, setPart] = useState('total'),
-    [method, setMethod] = useState(demo || ways.includes('PIX') ? 'PIX' : 'BANK'),
+    [method, setMethod] = useState(() => {
+      if (demo) return 'PIX';
+      // Travelers from abroad usually pay by card; in Brazil, Pix comes first.
+      const order = lang === 'pt' ? ['PIX', 'CREDIT_CARD', 'BANK'] : ['CREDIT_CARD', 'PIX', 'BANK'];
+      return order.find((x) => ways.includes(x)) || 'PIX';
+    }),
     [code, setCode] = useState(null),
     [proof, setProof] = useState(''),
     [passport, setPassport] = useState(false),
     [document, setDocument] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const shown = useRef('');
+  const shown = useRef(''),
+    leaving = useRef(false);
   const open = !a.cancelled && a.moves.find((m) => ['pending', 'creating', 'review'].includes(m.state));
   const waiting = open?.pix?.reported;
   // Charges made at the bank confirm themselves; the others need the traveler to say it was paid.
   const live = open?.pix?.provider;
   const asks = instant && !demo && method === 'PIX';
   const lapsed = !open && a.moves[0]?.state === 'void' && a.moves[0].pix?.provider && a.moves[0].pix.expires < Date.now();
-  const paid = a.moves.filter((m) => m.state === 'paid');
-  const wire = open?.method === 'BANK';
+  const paid = a.moves.filter((m) => ['paid', 'confirmed'].includes(m.state));
+  const wire = open?.method === 'BANK',
+    card = open?.method === 'CREDIT_CARD';
+  const [returned] = useState(() => new URLSearchParams(window.location.search).get('cartao') === 'pago');
   const cents = part === 'deposit' && partial ? a.depositDue : a.due;
   useEffect(() => {
     if (!open || waiting || open.state === 'review' || shown.current === open.id) return;
     shown.current = open.id;
     setCode(null);
     request('finance', { action: 'pix', id: open.id })
-      .then((x) => setCode({ ...x, id: open.id }))
+      .then((x) => {
+        setCode({ ...x, id: open.id });
+        // Only right after choosing the card; coming back from Stripe must not send the person there again.
+        if (leaving.current && cardPage(x.url)) window.location.assign(x.url);
+        leaving.current = false;
+      })
       .catch((e) => {
         shown.current = '';
         setError(e.message);
@@ -166,9 +183,11 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
     if (busy) return;
     setBusy(true);
     setError('');
+    leaving.current = body.method === 'CREDIT_CARD';
     try {
       await request('finance', body);
     } catch (e) {
+      leaving.current = false;
       setError(e.message);
     } finally {
       await load();
@@ -180,6 +199,7 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
   const closed = a.cancelled || a.status === 'Revisar';
   const methods = [
     ...(demo || ways.includes('PIX') ? [['PIX', QrCode, 'Pix', instant && !demo ? 'Para contas no Brasil. Confirma sozinho, em segundos.' : 'Para contas no Brasil. Cai na hora.']] : []),
+    ...(!demo && ways.includes('CREDIT_CARD') ? [['CREDIT_CARD', CreditCard, 'Cartão de crédito', 'Nacional ou internacional. Aprovação na hora.']] : []),
     ...(!demo && ways.includes('BANK')
       ? [['BANK', Globe, 'Transferência internacional', 'Por SWIFT, de qualquer país. Leva de 1 a 5 dias úteis.']]
       : []),
@@ -202,7 +222,11 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
           : open
             ? wire
               ? 'Faça a transferência'
-              : 'Pague com Pix'
+              : card
+                ? returned
+                  ? 'Confirmando seu pagamento'
+                  : 'Pague com cartão'
+                : 'Pague com Pix'
             : paid.length
               ? 'Pague o restante'
               : 'Pague sua reserva';
@@ -253,7 +277,7 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
 
           {lapsed && !done && !closed && (
             <p className="co-note">
-              <Clock3 size={18} aria-hidden="true" /> O código anterior venceu. Gere outro para pagar.
+              <Clock3 size={18} aria-hidden="true" /> O prazo do pagamento anterior acabou. Comece de novo para pagar.
             </p>
           )}
           {!open && !done && !closed && a.mode !== 'offline' && (
@@ -342,8 +366,24 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
 
           {open && !waiting && !closed && (
             <>
-              {!code && !error && <div className="co-loading">Gerando seu código…</div>}
-              {code && !wire && (
+              {!code && !error && <div className="co-loading">{card ? 'Preparando a página do cartão…' : 'Gerando seu código…'}</div>}
+              {card && code && (
+                <div className="co-card">
+                  <strong>{cash(open.cents)}</strong>
+                  {returned ? (
+                    <p>A Stripe está confirmando com o seu banco. Isso leva alguns segundos e esta página atualiza sozinha.</p>
+                  ) : (
+                    <>
+                      <p>O número do cartão é digitado na página segura da Stripe. Ele não passa por aqui.</p>
+                      <button className="co-go" disabled={!cardPage(code.url)} onClick={() => window.location.assign(code.url)}>
+                        Abrir página do cartão
+                      </button>
+                      <CurrencyNote />
+                    </>
+                  )}
+                </div>
+              )}
+              {code && !wire && !card && (
                 <div className="co-pix">
                   <img src={'data:image/png;base64,' + code.encodedImage} alt="QR Code do Pix" width="240" height="240" />
                   <div>
@@ -378,7 +418,7 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
                   <CurrencyNote />
                 </div>
               )}
-              {live && code && (
+              {live && code && !card && (
                 <p className="co-live" role="status">
                   <i aria-hidden="true" />
                   <span>
@@ -436,7 +476,15 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
                 <li key={m.id}>
                   <CircleCheck size={20} aria-hidden="true" />
                   <span>
-                    <b>{cash(m.cents)}</b> recebido em {br(m.settled || todayISO(new Date(m.created)))}
+                    {m.state === 'confirmed' ? (
+                      <>
+                        <b>{cash(m.cents)}</b> aprovado em {br(todayISO(new Date(m.created)))}
+                      </>
+                    ) : (
+                      <>
+                        <b>{cash(m.cents)}</b> recebido em {br(m.settled || todayISO(new Date(m.created)))}
+                      </>
+                    )}
                     {m.back > 0 && <small>{cash(m.back)} devolvidos</small>}
                   </span>
                   <button onClick={() => navigate('/recibo/' + m.id)}>
@@ -452,9 +500,7 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
             <img src={stay.image} alt="" />
             <div>
               <b>{stay.name}</b>
-              <span>
-                {stay.area}, {stay.city}
-              </span>
+              <span>{placeName(stay)}</span>
             </div>
           </div>
           <dl>
@@ -527,7 +573,7 @@ export function Receipt({ path, navigate }) {
   const { data } = useFinance(false, mine);
   const id = path.split('?')[0].split('/')[2];
   const a = data?.accounts.find((x) => x.moves.some((m) => m.id === id));
-  const m = a?.moves.find((x) => x.id === id && ['paid', 'refunded'].includes(x.state));
+  const m = a?.moves.find((x) => x.id === id && ['paid', 'confirmed', 'refunded'].includes(x.state));
   const trip = a && mine.find((r) => r.id === a.id);
   const stay = trip && list.find((s) => s.id === trip.stayId);
   if (!user || !m || !stay)
@@ -547,11 +593,11 @@ export function Receipt({ path, navigate }) {
     );
   const rows = [
     ['Recebemos de', user.name],
-    ['Referente a', stay.name + ', ' + stay.city],
+    ['Referente a', stay.name + ', ' + placeName(stay)],
     ['Período', br(trip.start) + ' a ' + br(trip.end)],
     ['Forma de pagamento', { PIX: 'Pix', BANK: 'Transferência', CREDIT_CARD: 'Cartão', CASH: 'Dinheiro' }[m.method]],
-    ['Data do crédito', br(m.settled || todayISO(new Date(m.created)))],
-    ...(m.pix ? [['Recebedor', m.pix.receiver]] : []),
+    ['Data do pagamento', br(m.settled || todayISO(new Date(m.created)))],
+    ...(m.pix?.receiver ? [['Recebedor', m.pix.receiver]] : []),
     ['Código da reserva', a.id.slice(0, 8)],
     ['Código do pagamento', m.pix?.txid || m.id.slice(0, 13)],
   ];

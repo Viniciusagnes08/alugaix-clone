@@ -26,7 +26,7 @@ export const label = (m) =>
         ? 'Saldo'
         : 'Pagamento';
 // What already went back to the traveler from this charge.
-export const sentBack = (m) => (m.kind !== 'charge' ? 0 : m.state === 'refunded' ? m.cents : m.state === 'paid' ? m.back || 0 : 0);
+export const sentBack = (m) => (m.kind !== 'charge' ? 0 : m.state === 'refunded' ? m.cents : ['paid', 'confirmed'].includes(m.state) ? m.back || 0 : 0);
 // Each payment can only be returned up to its own value: the newest go first.
 export function refundPlan(moves, cents) {
   const plan = [];
@@ -44,8 +44,9 @@ export function summarize(r, moves, today) {
   const sum = (rows, field = 'cents') => rows.reduce((n, m) => n + m[field], 0);
   const paid = charges.filter((m) => m.state === 'paid');
   const refunded = charges.reduce((n, m) => n + sentBack(m), 0);
-  const received = sum(paid) - paid.reduce((n, m) => n + sentBack(m), 0);
-  const confirmed = sum(charges.filter((m) => m.state === 'confirmed'));
+  const net = (rows) => sum(rows) - rows.reduce((n, m) => n + sentBack(m), 0);
+  const received = net(paid);
+  const confirmed = net(charges.filter((m) => m.state === 'confirmed'));
   const fees = sum(paid, 'fee');
   // A cancelled booking keeps only what its cancellation rule says; the rest goes back.
   const target = r.cancelled ? r.kept || 0 : total;

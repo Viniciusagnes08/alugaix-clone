@@ -7,6 +7,7 @@ import { money } from './data';
 import { todayISO, addDays, quote } from './rules';
 import { br, status } from './reports';
 import { houseOf } from './policies';
+import { placeName, todayAt } from './places';
 import { arrival, leaving, policyNames, policyOf } from './HouseRules';
 
 function Grid({
@@ -524,7 +525,7 @@ function Listing({ stay }) {
         ))}
       </div>
       <p>
-        {stay.area}, {stay.city} · {stay.rooms} quarto(s) · {stay.beds} cama(s) · {stay.baths} banheiro(s)
+        {placeName(stay)} · {stay.rooms} quarto(s) · {stay.beds} cama(s) · {stay.baths} banheiro(s)
         <br />
         {stay.features.join(' · ') || 'Sem comodidades'}
         <br />
@@ -651,7 +652,7 @@ function Booking({ r, setDraft }) {
               required
               type="date"
               value={form[key] || ''}
-              min={i && form.start ? addDays(form.start, 1) : todayISO()}
+              min={i && form.start ? addDays(form.start, 1) : todayAt(stay)}
               max={addDays(todayISO(), 730)}
               onChange={change(key)}
             />
@@ -725,7 +726,7 @@ function Detail({ r, send, busy }) {
   const { users, stays, open, go, can, setPeriod, setScope, setProperty } = useAdmin();
   const { data: billing } = useFinance(true);
   const balance = billing?.accounts.find((a) => a.id === r.id);
-  const today = todayISO(),
+  const today = todayAt({ timezone: r.zone }),
     rules = houseOf(r.house);
   return (
     <>
@@ -766,7 +767,7 @@ function Detail({ r, send, busy }) {
           r[k] && (
             <p key={k}>
               {label} registrada em{' '}
-              {new Date(r[k]).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
+              {new Date(r[k]).toLocaleString('pt-BR', { timeZone: r.zone || 'America/Sao_Paulo' })}
             </p>
           ),
       )}

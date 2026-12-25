@@ -1,6 +1,6 @@
 // Administration of the platform's own payments: setup, statement import and host payouts.
 import React, { useState } from 'react';
-import { Check, CircleAlert, CircleCheck, Copy, FileUp, Globe, QrCode, Timer, Zap } from 'lucide-react';
+import { Check, CircleAlert, CircleCheck, Copy, CreditCard, FileUp, Globe, QrCode, Timer, Zap } from 'lucide-react';
 import { request, Modal } from './Store';
 import { cash } from './Payments';
 import { entries, label, methods } from './billing';
@@ -44,13 +44,14 @@ export function PaySetup({ data, reload, say }) {
     if (off && !window.confirm('Desligar esta forma de pagamento? Os viajantes deixam de vê-la.')) return;
     send(action, { ...map(Object.fromEntries(f)), checked: f.has('checked'), ...(off ? { disable: true } : {}) });
   };
-  const { receiver, wire, hold, bank } = data;
-  const active = receiver || wire || bank?.on;
+  const { receiver, wire, hold, bank, card } = data;
+  const active = receiver || wire || bank?.on || card?.on;
   const steps = [
     [bank?.on && !bank.problem, 'Pix com confirmação automática (PicPay)'],
     [!!receiver, bank?.on ? 'Chave Pix de reserva' : 'Chave Pix que recebe'],
     [hold > 0, 'Prazo para o viajante pagar'],
     [!!wire, 'Transferência para quem mora fora (opcional)'],
+    [card?.on && !card.problem, 'Cartão de crédito internacional (opcional)'],
   ];
   return (
     <>
@@ -263,6 +264,68 @@ export function PaySetup({ data, reload, say }) {
           </div>
         </form>
       </section>
+      {card && (
+        <section className="box">
+          <h2>
+            <CreditCard size={18} /> Cartão de crédito · Stripe
+            <span className={'badge ' + (card.on && !card.problem ? '' : 'off')}>{card.on ? (card.problem ? 'Com problema' : 'Ligado') : 'Desligado'}</span>
+          </h2>
+          <p>
+            Opcional, para viajantes de qualquer país pagarem na hora. Depende de uma conta na Stripe, que cobra uma tarifa por venda e
+            libera o dinheiro depois de alguns dias. O cartão é digitado na página da Stripe e nunca passa por aqui. Se preferir não usar
+            uma empresa externa, deixe desligado.
+          </p>
+          {card.on && (
+            <p className={card.problem ? 'pay-warn' : 'method'}>
+              {card.problem === 'credentials'
+                ? 'A Stripe recusou a chave. Crie outra e salve abaixo.'
+                : card.problem
+                  ? 'A Stripe não está respondendo. Os viajantes ainda podem usar as outras formas.'
+                  : 'Chave final ' + card.hint + (card.at ? '. Última resposta: ' + new Date(card.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '')}
+            </p>
+          )}
+          {!card.available ? (
+            <p role="alert">O servidor precisa das variáveis NOSTAY_MFA_KEY e NOSTAY_PUBLIC_URL para ligar o cartão.</p>
+          ) : (
+            <details className="pay-more" open={card.on || undefined}>
+              <summary>{card.on ? 'Trocar a chave ou desligar' : 'Como ligar'}</summary>
+              <ol className="pay-steps">
+                <li>
+                  Crie a conta da empresa em{' '}
+                  <a href="https://dashboard.stripe.com/register" target="_blank" rel="noreferrer">
+                    dashboard.stripe.com
+                  </a>{' '}
+                  e conclua a verificação.
+                </li>
+                <li>
+                  Em <b>Desenvolvedores → Chaves de API</b>, crie uma <b>chave restrita</b> com escrita em Checkout Sessions e leitura em
+                  PaymentIntents, Charges e Balance transactions.
+                </li>
+                <li>Cole a chave aqui. Ela fica cifrada e não volta para a tela.</li>
+              </ol>
+              <form key={'k' + card.hint + card.on} className="pay-form" onSubmit={submit('configureCard')}>
+                <label className="wide">
+                  Chave de produção
+                  <input name="key" type="password" required maxLength={260} autoComplete="new-password" placeholder="rk_live_…" />
+                </label>
+                <CodeField show={second === 'configureCard'} />
+                {problem.configureCard && <p role="alert">{problem.configureCard}</p>}
+                <div className="controls">
+                  <button className="primary" disabled={busy}>
+                    {busy ? 'Testando…' : card.on ? 'Testar e trocar' : 'Testar e ligar'}
+                  </button>
+                  {card.on && (
+                    <button value="off" formNoValidate disabled={busy}>
+                      Desligar
+                    </button>
+                  )}
+                </div>
+              </form>
+              <p className="method">Devoluções e contestações são feitas no painel da Stripe. Depois, registre a devolução em Cobranças.</p>
+            </details>
+          )}
+        </section>
+      )}
     </>
   );
 }
@@ -290,7 +353,7 @@ function targetsFrom(accounts, users, stays) {
     for (const m of a.moves) {
       for (const ref of [m.reference, m.bankRef, m.returnRef]) if (ref) known.add(ref);
       const from = todayISO(new Date(m.created));
-      if (m.mode === 'internal' && m.kind === 'charge' && ['pending', 'void'].includes(m.state)) {
+      if (m.mode === 'internal' && m.kind === 'charge' && m.method !== 'CREDIT_CARD' && ['pending', 'void'].includes(m.state)) {
         const closed = m.state === 'void' || a.cancelled;
         list.push({
           type: closed ? 'closed' : 'charge', id: m.id, booking: a.id, cents: m.cents, flex: m.method === 'BANK', from, who: guest,

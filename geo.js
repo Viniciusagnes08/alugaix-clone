@@ -22,6 +22,7 @@ export function geocoder({ fetcher = fetch, agent = 'VemoraHost/1.0', wait = pau
         label: String(r.display_name || '').slice(0, 200),
         lat: +Number(r.lat).toFixed(3),
         lng: +Number(r.lon).toFixed(3),
+        country: String(r.address?.country_code || '').toUpperCase().slice(0, 2),
         city: pick(r.address || {}, ['city', 'town', 'village', 'municipality', 'county']).slice(0, 100),
         area: pick(r.address || {}, ['suburb', 'neighbourhood', 'quarter', 'city_district', 'hamlet']).slice(0, 100),
       }))

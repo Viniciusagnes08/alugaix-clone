@@ -40,12 +40,12 @@ const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').tri
 const wireFields=['holder','bank','swift','account','country','note'];
 const tidy=(s,max)=>String(s||'').replace(/[\x00-\x1f\x7f]/g,' ').trim().replace(/\s+/g,' ').slice(0,max+1);
 // The platform's own payment desk: Pix with its own key and bank transfers, checked against the statement.
-export function internalPix({db,check,log,save,bank}){
+export function internalPix({db,check,log,save,bank,card}){
   const receiver=()=>db.prepare('SELECT pixKey,name,city FROM pix_receiver WHERE id=1').get();
   const wire=()=>db.prepare('SELECT holder,bank,swift,account,country,note FROM wire_receiver WHERE id=1').get();
   const settings=()=>db.prepare('SELECT hold,since FROM pay_settings WHERE id=1').get()||{hold:0,since:0};
   const order=id=>db.prepare('SELECT txid,receiver,reported,proof,provider,expires FROM pix_orders WHERE movement=?').get(id);
-  const ways=()=>[...(receiver()||bank.active()?['PIX']:[]),...(wire()?['BANK']:[])];
+  const ways=()=>[...(receiver()||bank.active()?['PIX']:[]),...(wire()?['BANK']:[]),...(card.active()?['CREDIT_CARD']:[])];
   const master=u=>check(u.admin&&u.master,'Somente o administrador master pode configurar o recebimento.',403);
   const idle=method=>check(!db.prepare("SELECT 1 FROM movements WHERE mode='internal' AND state='pending' AND method=?").get(method),
     'Há cobranças em aberto com estes dados. Confira ou encerre antes de trocar.');
@@ -134,13 +134,13 @@ export function internalPix({db,check,log,save,bank}){
   function reconcile(b,u,m,r){
     const info=order(m.id);
     // PicPay told something that does not match the charge. After checking there, an administrator closes it.
-    if(m.state==='review'&&info?.provider&&b.action==='void'){
+    if(m.state==='review'&&(info?.provider||m.method==='CREDIT_CARD')&&b.action==='void'){
       reviewer(u,r);
       check(b.checked===true,'Confira o extrato antes de encerrar.');
       db.prepare('UPDATE pix_orders SET expires=0 WHERE movement=?').run(m.id);
-      return save(m,{state:'void'},u.id,'Encerrada após conferência no PicPay');
+      return save(m,{state:'void'},u.id,'Encerrada após conferência no provedor');
     }
-    check(m.kind==='charge'&&m.state==='pending','Cobrança já processada.');
+    check(m.kind==='charge'&&m.state==='pending'&&info,'Cobrança já processada.');
     if(b.action==='reportPix'){
       check(u.id===r.user&&!r.cancelled,'Pagamento indisponível.',403);
       // Charges made at PicPay confirm themselves, so there is nothing to report.

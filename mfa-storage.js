@@ -12,6 +12,7 @@ const derive = (env, use) => {
 };
 export const payoutKey = (env = process.env) => derive(env, 'vemora host payout keys');
 export const bankKey = (env = process.env) => derive(env, 'vemora host bank link');
+export const cardKey = (env = process.env) => derive(env, 'vemora host card link');
 export const channelKey = (env = process.env) => derive(env, 'vemora host message channels');
 export const contactLinkKey = (env = process.env) => derive(env, 'vemora host contact links');
 // Credentials typed in the panel: base64 of iv, data and tag.

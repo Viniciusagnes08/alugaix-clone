@@ -130,3 +130,6 @@
 /* The page itself shows the news of this payment */
 body:has(.co, .co-receipt) .payment-notice { display: none; }
 .co-paid small { display: block; color: var(--muted); font-size: 14px; }
+.co-card { background: var(--sand); border-radius: 20px; padding: 26px; margin: 22px 0; }
+.co-card strong { font: 500 38px/1.1 var(--font-display); color: var(--lake); }
+.co-card p { margin: 10px 0 18px; color: var(--ink-2); max-width: 52ch; }

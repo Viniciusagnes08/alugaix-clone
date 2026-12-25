@@ -49,7 +49,7 @@ test('regras da casa: horários válidos, política conhecida e histórico das m
   const { host, db, anon } = await world(t);
   const picture = (n) => 'data:image/jpeg;base64,' + readFileSync(new URL('../public/images/stay-' + n + '.jpg', import.meta.url), 'base64');
   const listing = {
-    name: 'Chalé', city: 'Gramado', area: 'Centro', description: 'Lareira e vista para o vale', guests: 2, beds: 1, rooms: 1, baths: 1,
+    name: 'Chalé', country: 'BR', city: 'Gramado', area: 'Centro', description: 'Lareira e vista para o vale', guests: 2, beds: 1, rooms: 1, baths: 1,
     price: 300, cleaning: 0, lat: -29.37, lng: -50.87, features: [], photos: [1, 2, 3, 4, 5].map(picture), terms: 1,
   };
   await host('listings', { ...listing, terms: undefined }, 409);

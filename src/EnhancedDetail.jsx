@@ -4,7 +4,8 @@ import { loginFor } from './Account';
 import BookingCalendar from './BookingCalendar';
 import { money } from './data';
 import { Approx, CurrencyNote } from './Currency';
-import { amenities, quote, available, todayISO, addDays } from './rules';
+import { amenities, quote, available, addDays } from './rules';
+import { placeName, todayAt } from './places';
 import { readFilters, formatDate, searchURL, saveRequest, readRequests } from './booking';
 import { ArrowLeft, Share2, Check, CalendarDays, UsersRound, Star, MessageCircle } from 'lucide-react';
 import { Gallery, SectionNav, Facts, Highlights, Amenities, Location, Assurances } from './DetailParts';
@@ -63,7 +64,8 @@ export default function Detail({ id, path, navigate, Card }) {
         <a href="/buscar">Voltar à busca</a>
       </main>
     );
-  const price = quote(stay, start, end);
+  const price = quote(stay, start, end),
+    today = todayAt(stay);
   const saved = mine.find(
     (r) => r.stayId === stay.id && !r.cancelled && r.start === start && r.end === end,
   );
@@ -71,7 +73,7 @@ export default function Detail({ id, path, navigate, Card }) {
     (r) => r.stayId === stay.id && r.start === start && r.end === end,
   );
   const free =
-    !stay.paused && price && end <= addDays(todayISO(), 730) && available(stay.id, start, end, ranges);
+    !stay.paused && price && end <= addDays(today, 730) && available(stay.id, start, end, ranges, today);
   const valid = free && guests <= stay.guests;
   const href = '/imovel/' + stay.id + searchURL({ ...initial, start, end, guests }).slice(7);
   const close = () => setPanel('');
@@ -173,9 +175,7 @@ export default function Detail({ id, path, navigate, Card }) {
             ) : (
               <span className="meta-new">Novo no Vemora</span>
             )}
-            <span>
-              {stay.area}, {stay.city}
-            </span>
+            <span>{placeName(stay)}</span>
             {stay.demo && <span className="pill">Imóvel de exemplo</span>}
           </div>
         </div>
@@ -241,9 +241,7 @@ export default function Detail({ id, path, navigate, Card }) {
           )}
           <section id="local">
             <h2>Onde você vai ficar</h2>
-            <p className="section-lead">
-              {stay.area}, {stay.city}
-            </p>
+            <p className="section-lead">{placeName(stay)}</p>
             <Location stay={stay} />
             <p className="map-hint">O círculo mostra a área aproximada, para proteger o endereço do anfitrião.</p>
           </section>
@@ -268,7 +266,7 @@ export default function Detail({ id, path, navigate, Card }) {
           </section>
           <section id="saber">
             <h2>Antes de reservar</h2>
-            <GoodToKnow stay={stay} start={price ? start : ''} today={todayISO()} withdrawal={rules.withdrawal} />
+            <GoodToKnow stay={stay} start={price ? start : ''} today={today} withdrawal={rules.withdrawal} />
           </section>
         </article>
         <aside ref={book} className="booking" id="estadia">

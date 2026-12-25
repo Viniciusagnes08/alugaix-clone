@@ -1263,7 +1263,7 @@ label.check input {
   background: var(--brand-soft);
 }
 .legend span,
-.deal:not(.selected):not(:disabled) {
+button.deal:not(.selected):not(:disabled) {
   color: var(--ok);
 }
 

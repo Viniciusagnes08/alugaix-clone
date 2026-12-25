@@ -39,7 +39,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
   next();
 });
-const { api, run, payHosts, watchBank, updateExchange } = createApi(resolve(base, 'stay.sqlite'));
+const { api, run, payHosts, watchBank, watchCard, updateExchange } = createApi(resolve(base, 'stay.sqlite'));
 app.use('/api', api);
 const args = process.argv;
 const param = (key, fallback) => (args.includes(key) ? args[args.indexOf(key) + 1] : fallback);
@@ -81,6 +81,7 @@ app.listen(port, host, () => {
   console.log('Vemora Host em http://' + host + ':' + port);
   every(updateExchange, 'Cotação de câmbio indisponível. Nova tentativa em uma hora.');
   every(watchBank, 'Falha na consulta ao PicPay. Nova tentativa em um minuto.');
+  every(watchCard, 'Falha na consulta à Stripe. Nova tentativa em um minuto.');
   every(payHosts, 'Falha no ciclo de repasses.');
   every(run, 'Falha no ciclo de automações. Confira o painel.');
 });

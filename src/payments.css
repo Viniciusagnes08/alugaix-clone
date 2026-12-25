@@ -333,3 +333,5 @@
 .ops .site-rules .terms-text { width: 100%; margin-top: 12px; font: 400 14.5px/1.6 ui-monospace, 'SFMono-Regular', Consolas, monospace; border-radius: 12px; padding: 14px 16px; }
 .site-rules .terms-preview { max-width: none; margin-top: 12px; border: 1px solid #e1e6ef; border-radius: 12px; padding: 4px 24px 14px; max-height: 560px; overflow: auto; }
 .ops .site-rules .controls button[aria-pressed='true'] { background: #182f60; color: white; border-color: #182f60; }
+.ops .desk-pay .pay-more { margin-top: 14px; }
+.ops .desk-pay .pay-more summary { cursor: pointer; font-weight: 600; color: #2546b8; min-height: 32px; }

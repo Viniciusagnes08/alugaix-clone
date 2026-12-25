@@ -38,3 +38,5 @@
 .ed-policies span { color: var(--ink-2); font-size: 15px; }
 @media (prefers-reduced-motion: reduce) { .ed-switch i, .ed-switch i::after { transition: none; } }
 @media (max-width: 560px) { .ed-hours { grid-template-columns: 1fr; } }
+.ed-clock { display: flex; gap: 9px; align-items: center; color: var(--ink-2); font-size: 15px; margin: 0 0 20px; }
+.ed-clock svg { flex: none; color: var(--brand); }

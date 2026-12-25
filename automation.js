@@ -45,7 +45,8 @@ export function migrateAutomation(db) {
     for (const old of texts) db.prepare('UPDATE routines SET body=? WHERE kind=? AND body=?').run(catalog[kind].body, kind, old);
   // A partial refund keeps the payment as received, so it needs its own notice.
   if (db.prepare('PRAGMA table_info(movements)').all().some((c) => c.name === 'back'))
-    db.exec(`CREATE TRIGGER IF NOT EXISTS partial_refund_notice AFTER UPDATE OF back ON movements WHEN NEW.kind='charge' AND NEW.state='paid' AND NEW.back>OLD.back BEGIN
+    db.exec(`DROP TRIGGER IF EXISTS partial_refund_notice;
+      CREATE TRIGGER partial_refund_notice AFTER UPDATE OF back ON movements WHEN NEW.kind='charge' AND NEW.state IN ('paid','confirmed') AND NEW.back>OLD.back BEGIN
       INSERT OR IGNORE INTO movement_notices SELECT NEW.id,'refund',NEW.booking,user,NEW.updated FROM bookings WHERE id=NEW.booking;
       DELETE FROM payment_notices WHERE movement=NEW.id AND NEW.mode<>'demo';
       INSERT INTO payment_notices(movement,status) SELECT NEW.id,'refunded' WHERE NEW.mode<>'demo'; END;`);

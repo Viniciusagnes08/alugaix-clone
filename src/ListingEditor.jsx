@@ -5,6 +5,7 @@ import {
   Check,
   CircleCheck,
   CircleDashed,
+  Clock3,
   Images,
   Info,
   ListChecks,
@@ -25,7 +26,8 @@ import { amenities } from './rules';
 import { hourText, houseDefaults, houseHours, houseOf, policies } from './policies';
 import { HouseList, afterLine, freeLine, policyNames } from './HouseRules';
 import { money } from './data';
-import { tr } from './i18n';
+import { locale, tr } from './i18n';
+import { countries, countryName, countryOf } from './places';
 import './editor.css';
 
 const LocationPicker = React.lazy(() => import('./LocationPicker'));
@@ -51,9 +53,16 @@ const blank = {
   price: '',
   cleaning: '',
   point: null,
+  country: '',
   cancellation: 'flexible',
   house: houseDefaults,
 };
+// The browser usually knows the country of its user: "pt-BR", "en-AU".
+const homeCountry = () => {
+  const code = (navigator.languages || [navigator.language]).map((l) => l.split('-')[1]?.toUpperCase()).find((c) => countries.includes(c));
+  return code || '';
+};
+const countryOptions = () => countries.map((c) => [c, countryName(c)]).sort((a, b) => a[1].localeCompare(b[1], locale));
 // Accepts 1200, 1.200, 1.200,50 and 1,200.50: only one or two digits at the end are cents.
 export const value = (text) => {
   const [, whole, cents = ''] = String(text).trim().match(/^(.*?)(?:[.,](\d{1,2}))?$/) || [];
@@ -73,8 +82,8 @@ function gaps(form, photos, minimum) {
           ? 'Conte um pouco sobre o espaço, em pelo menos 20 letras.'
           : '',
     local:
-      form.city.trim().length < 2 || form.area.trim().length < 2
-        ? 'Informe a cidade e o bairro.'
+      !form.country || form.city.trim().length < 2 || form.area.trim().length < 2
+        ? 'Informe o país, a cidade e o bairro.'
         : !form.point
           ? 'Marque o imóvel no mapa.'
           : '',
@@ -114,6 +123,31 @@ function Stepper({ label, hint, name, form, change, max }) {
         </button>
       </div>
     </div>
+  );
+}
+
+// Check-in times and reminders follow the clock of the place, not the one of whoever is typing.
+function LocalTime({ point }) {
+  const [zone, setZone] = useState('');
+  useEffect(() => {
+    if (!point) return;
+    let live = true;
+    request('places/zone?lat=' + point[0] + '&lng=' + point[1])
+      .then((r) => live && setZone(r.timezone))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [point?.join()]);
+  if (!point || !zone) return null;
+  return (
+    <p className="ed-clock">
+      <Clock3 size={17} aria-hidden="true" />
+      <span>
+        Hora local do imóvel: {new Date().toLocaleTimeString('pt-BR', { timeZone: zone, hour: '2-digit', minute: '2-digit' })}. Entrada, saída e
+        lembretes seguem esse relógio.
+      </span>
+    </p>
   );
 }
 
@@ -199,9 +233,10 @@ function Editor({ stay, navigate, back, user }) {
           price: String(stay.price),
           cleaning: String(stay.cleaning),
           point: [stay.lat, stay.lng],
+          country: countryOf(stay),
           house: houseOf(stay.house),
         }
-      : blank,
+      : { ...blank, country: homeCountry() },
   );
   const [photos, setPhotoList] = useState(() => (stay ? stay.photos.map((url) => ({ url })) : []));
   const [step, setStep] = useState(0),
@@ -280,7 +315,7 @@ function Editor({ stay, navigate, back, user }) {
   async function restart() {
     if (!window.confirm('Apagar este rascunho e começar do zero?')) return;
     await clearDraft(user.id);
-    setForm(blank);
+    setForm({ ...blank, country: homeCountry() });
     setPhotoList([]);
     setDirty(false);
     setRestored(false);
@@ -325,7 +360,8 @@ function Editor({ stay, navigate, back, user }) {
     !stay.review &&
     !user.modules?.includes('imoveis') &&
     form.point &&
-    (form.city.trim() !== stay.city ||
+    (form.country !== countryOf(stay) ||
+      form.city.trim() !== stay.city ||
       Math.abs(form.point[0] - stay.lat) > 0.02 ||
       Math.abs(form.point[1] - stay.lng) > 0.02);
   const alert = tried[key] && missing[key];
@@ -426,12 +462,24 @@ function Editor({ stay, navigate, back, user }) {
                 <LocationPicker
                   point={form.point}
                   setPoint={(point) => change({ point })}
-                  hint={[form.area, form.city].filter(Boolean).join(', ')}
+                  hint={[form.area, form.city, form.city && form.country && countryName(form.country)].filter(Boolean).join(', ')}
                   onPlace={(row) =>
-                    change({ city: row.city || form.city, area: row.area || (row.city === form.city ? form.area : '') })
+                    change({ country: row.country || form.country, city: row.city || form.city, area: row.area || (row.city === form.city ? form.area : '') })
                   }
                 />
               </React.Suspense>
+              <LocalTime point={form.point} />
+              <label>
+                <span>País</span>
+                <select value={form.country} onChange={(e) => change({ country: e.target.value })}>
+                  <option value="">Escolha o país</option>
+                  {countryOptions().map(([code, name]) => (
+                    <option key={code} value={code}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div className="ed-pair">
                 <label>
                   <span>Cidade</span>
@@ -597,7 +645,7 @@ function Editor({ stay, navigate, back, user }) {
               )}
               <article className="ed-preview">
                 <h3>{preview.name}</h3>
-                <p>{[form.area, form.city].filter(Boolean).join(', ')}</p>
+                <p>{[form.area, form.city, form.country && countryName(form.country)].filter(Boolean).join(', ')}</p>
                 {photos.length > 0 && <Gallery stay={preview} />}
                 <Facts stay={preview} />
                 <p className="ed-description">{form.description}</p>

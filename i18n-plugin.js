@@ -7,7 +7,7 @@ import { basename } from 'node:path';
 
 const traverse = traverseModule.default || traverseModule;
 // The administration panel is an internal tool and stays in Portuguese.
-export const internal = ['Admin', 'Automation', 'CashDesk', 'Insights', 'Management', 'Today', 'Logo', 'i18n', 'boot', 'communication', 'rules', 'data', 'billing', 'reports', 'policies', 'statement', 'PayDesk', 'Messaging', 'SiteRules'];
+export const internal = ['Admin', 'Automation', 'CashDesk', 'Insights', 'Management', 'Today', 'Logo', 'i18n', 'boot', 'communication', 'rules', 'data', 'billing', 'reports', 'policies', 'places', 'statement', 'PayDesk', 'Messaging', 'SiteRules'];
 const plainAttributes = /^(className|id|name|type|to|href|src|key|role|value|rel|target|method|kind|autoComplete|inputMode|pattern|htmlFor|d|fill|stroke.*|spellCheck|autoCapitalize|download|viewBox|loading|accept|path|htmlType|style|data-.*|aria-(hidden|readonly|current|live|labelledby|describedby|controls|pressed|expanded|haspopup|busy|modal|invalid|selected|atomic|relevant|autocomplete|activedescendant))$/;
 const plainCalls = /^(request|getItem|setItem|removeItem|querySelector|querySelectorAll|getElementById|addEventListener|removeEventListener|includes|startsWith|endsWith|split|join|get|getAll|set|append|navigate|loginFor|createElement|import|has|can|indexOf|replace|test|scrollTo|setAttribute|tr|__t)$/;
 const words = (s) => /[A-Za-zÀ-ÿ]{2}|(^|[ }])a([ {]|$)/.test(s);
