@@ -46,6 +46,9 @@ function CopyRow({ label, text }) {
   );
 }
 
+const cpfMask = (text) =>
+  text.replace(/\D/g, '').slice(0, 11).replace(/(\d{3})(?=\d)/, '$1.').replace(/(\d{3}\.\d{3})(?=\d)/, '$1.').replace(/(\.\d{3})(\d{1,2})$/, '$1-$2');
+
 function Choice({ title, options, value, onChange }) {
   return (
     <div className="co-choice" role="radiogroup" aria-label={title}>
@@ -66,7 +69,7 @@ function Choice({ title, options, value, onChange }) {
 export default function Checkout({ path, navigate }) {
   const { user, mine, list } = useSite();
   const id = path.split('?')[0].split('/')[2];
-  const { data, error: unread, load } = useFinance(false, mine);
+  const { data, error: unread, load } = useFinance(false, mine, true);
   const trip = user && mine.find((r) => r.id === id);
   const stay = trip && list.find((s) => s.id === trip.stayId);
   const account = data?.accounts.find((a) => a.id === id);
@@ -109,26 +112,32 @@ export default function Checkout({ path, navigate }) {
         )}
       </main>
     );
-  return <Desk {...{ a: account, trip, stay, ways: data.ways || [], load, navigate, fresh: path.includes('nova=1') }} />;
+  return <Desk {...{ a: account, trip, stay, ways: data.ways || [], instant: data.instant, load, navigate, fresh: path.includes('nova=1') }} />;
 }
 
-function Desk({ a, trip, stay, ways, load, navigate, fresh }) {
+function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
   const demo = a.mode === 'demo';
   const partial = a.depositDue > 0 && a.depositDue < a.due;
   const [part, setPart] = useState('total'),
     [method, setMethod] = useState(demo || ways.includes('PIX') ? 'PIX' : 'BANK'),
     [code, setCode] = useState(null),
     [proof, setProof] = useState(''),
+    [passport, setPassport] = useState(false),
+    [document, setDocument] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const shown = useRef('');
   const open = !a.cancelled && a.moves.find((m) => ['pending', 'creating', 'review'].includes(m.state));
   const waiting = open?.pix?.reported;
+  // Charges made at the bank confirm themselves; the others need the traveler to say it was paid.
+  const live = open?.pix?.provider;
+  const asks = instant && !demo && method === 'PIX';
+  const lapsed = !open && a.moves[0]?.state === 'void' && a.moves[0].pix?.provider && a.moves[0].pix.expires < Date.now();
   const paid = a.moves.filter((m) => m.state === 'paid');
   const wire = open?.method === 'BANK';
   const cents = part === 'deposit' && partial ? a.depositDue : a.due;
   useEffect(() => {
-    if (!open || waiting || shown.current === open.id) return;
+    if (!open || waiting || open.state === 'review' || shown.current === open.id) return;
     shown.current = open.id;
     setCode(null);
     request('finance', { action: 'pix', id: open.id })
@@ -137,7 +146,7 @@ function Desk({ a, trip, stay, ways, load, navigate, fresh }) {
         shown.current = '';
         setError(e.message);
       });
-  }, [open?.id, waiting]);
+  }, [open?.id, open?.state, waiting]);
   // Each new stage starts at the top of the page.
   const stage = [open?.id, !!waiting, !open && !a.due].join();
   const last = useRef(stage);
@@ -147,10 +156,10 @@ function Desk({ a, trip, stay, ways, load, navigate, fresh }) {
   }, [stage]);
   // The confirmation shows up by itself while the page is open.
   useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => !document.hidden && load(), 8000);
+    if (!waiting && !live) return;
+    const timer = setInterval(() => !window.document.hidden && load(), live ? 5000 : 8000);
     return () => clearInterval(timer);
-  }, [waiting]);
+  }, [waiting, live, load]);
   async function send(body) {
     if (busy) return;
     setBusy(true);
@@ -168,7 +177,7 @@ function Desk({ a, trip, stay, ways, load, navigate, fresh }) {
   const done = !a.due && !open && !a.cancelled;
   const closed = a.cancelled || a.status === 'Revisar';
   const methods = [
-    ...(demo || ways.includes('PIX') ? [['PIX', QrCode, 'Pix', 'Para contas no Brasil. Cai na hora.']] : []),
+    ...(demo || ways.includes('PIX') ? [['PIX', QrCode, 'Pix', instant && !demo ? 'Para contas no Brasil. Confirma sozinho, em segundos.' : 'Para contas no Brasil. Cai na hora.']] : []),
     ...(!demo && ways.includes('BANK')
       ? [['BANK', Globe, 'Transferência internacional', 'Por SWIFT, de qualquer país. Leva de 1 a 5 dias úteis.']]
       : []),
@@ -236,11 +245,23 @@ function Desk({ a, trip, stay, ways, load, navigate, fresh }) {
             </p>
           )}
 
+          {lapsed && !done && !closed && (
+            <p className="co-note">
+              <Clock3 size={18} aria-hidden="true" /> O código anterior venceu. Gere outro para pagar.
+            </p>
+          )}
           {!open && !done && !closed && a.mode !== 'offline' && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                send({ action: 'charge', booking: a.id, method, part: part === 'deposit' && partial ? 'deposit' : 'total', cents });
+                send({
+                  action: 'charge',
+                  booking: a.id,
+                  method,
+                  part: part === 'deposit' && partial ? 'deposit' : 'total',
+                  cents,
+                  ...(asks ? { document, documentType: passport ? 'PASSPORT' : 'CPF' } : {}),
+                });
               }}
             >
               {partial && (
@@ -259,6 +280,34 @@ function Desk({ a, trip, stay, ways, load, navigate, fresh }) {
               )}
               <h2>Como você quer pagar</h2>
               <Choice title="Como você quer pagar" value={method} onChange={setMethod} options={methods} />
+              {asks && (
+                <div className="co-doc">
+                  <label>
+                    <span>{passport ? 'Número do passaporte' : 'Seu CPF'}</span>
+                    <input
+                      required
+                      value={document}
+                      inputMode={passport ? 'text' : 'numeric'}
+                      placeholder={passport ? 'AB1234567' : '000.000.000-00'}
+                      maxLength={passport ? 9 : 14}
+                      minLength={passport ? 9 : 14}
+                      onChange={(e) => setDocument(passport ? e.target.value.toUpperCase() : cpfMask(e.target.value))}
+                    />
+                  </label>
+                  <p>
+                    O banco pede o documento para gerar o Pix. Nós não guardamos.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPassport(!passport);
+                        setDocument('');
+                      }}
+                    >
+                      {passport ? 'Usar CPF' : 'Não tenho CPF'}
+                    </button>
+                  </p>
+                </div>
+              )}
               <button className="co-go" disabled={busy || !methods.length}>
                 {busy ? 'Preparando…' : `Continuar para pagar ${cash(cents)}`}
               </button>
@@ -285,7 +334,7 @@ function Desk({ a, trip, stay, ways, load, navigate, fresh }) {
             </>
           )}
 
-          {open && !waiting && (
+          {open && !waiting && !closed && (
             <>
               {!code && !error && <div className="co-loading">Gerando seu código…</div>}
               {code && !wire && (
@@ -301,7 +350,7 @@ function Desk({ a, trip, stay, ways, load, navigate, fresh }) {
                     <ol>
                       <li>Abra o aplicativo do seu banco e escolha Pix.</li>
                       <li>Aponte a câmera para o código ou cole o Pix Copia e Cola.</li>
-                      <li>Pague e volte aqui para avisar.</li>
+                      <li>{live ? 'Pague. Esta página confirma sozinha.' : 'Pague e volte aqui para avisar.'}</li>
                     </ol>
                   </div>
                   <CopyRow label="Pix Copia e Cola" text={code.payload} />
@@ -323,7 +372,16 @@ function Desk({ a, trip, stay, ways, load, navigate, fresh }) {
                   <CurrencyNote />
                 </div>
               )}
-              {demo ? (
+              {live && code && (
+                <p className="co-live" role="status">
+                  <i aria-hidden="true" />
+                  <span>
+                    <b>Aguardando o pagamento</b>
+                    O código vale até {new Date(open.pix.expires).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.
+                  </span>
+                </p>
+              )}
+              {live ? null : demo ? (
                 <button className="co-go" disabled={busy} onClick={() => send({ action: 'simulate', id: open.id })}>
                   Simular aprovação
                 </button>

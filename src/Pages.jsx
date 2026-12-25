@@ -136,7 +136,7 @@ export function Privacy({ navigate, Link }) {
     ],
     [
       'Com quem compartilhamos',
-      'O anfitrião vê o necessário para receber você. Quando ativados, os serviços de e-mail e WhatsApp recebem o endereço ou número e a mensagem. Calendários compartilhados mostram apenas datas indisponíveis. Fotos e textos dos anúncios são públicos. O mapa e a busca de endereço usam OpenStreetMap, que recebe só o texto pesquisado.',
+      'O anfitrião vê o necessário para receber você. Quando ativados, os serviços de e-mail e WhatsApp recebem o endereço ou número e a mensagem. Calendários compartilhados mostram apenas datas indisponíveis. Fotos e textos dos anúncios são públicos. O mapa e a busca de endereço usam OpenStreetMap, que recebe só o texto pesquisado. No Pix com confirmação automática, o PicPay recebe seu nome, e-mail, documento e endereço de internet; o documento não fica guardado aqui.',
     ],
     [
       'Neste navegador',

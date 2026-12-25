@@ -6,10 +6,12 @@ export function mfaKey(env = process.env) {
   return typeof key === 'string' && /^[a-fA-F0-9]{64}$/.test(key) ? Buffer.from(key,'hex') : null;
 }
 // Hosts' Pix keys are stored encrypted with a key of their own, derived from the server secret.
-export function payoutKey(env = process.env) {
+const derive = (env, use) => {
   const key = mfaKey(env);
-  return key && Buffer.from(hkdfSync('sha256', key, '', 'vemora host payout keys', 32));
-}
+  return key && Buffer.from(hkdfSync('sha256', key, '', use, 32));
+};
+export const payoutKey = (env = process.env) => derive(env, 'vemora host payout keys');
+export const bankKey = (env = process.env) => derive(env, 'vemora host bank link');
 export function sealSecret(key, secret, user) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm',key,iv);

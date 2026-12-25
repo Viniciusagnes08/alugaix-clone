@@ -77,6 +77,11 @@ Os valores contratados são atribuídos integralmente à data prevista de entrad
 
 - **Comissão**: 10% sobre o valor líquido (depois das taxas) para novas reservas, ajustável pelo master em **Financeiro → Configuração**, também por imóvel. Reservas existentes guardam as condições da época.
 - **Pagamento próprio**: sem gateway. O master ativa em **Financeiro → Configuração** com a chave Pix (e, se quiser, os dados para transferência internacional por SWIFT). Com a verificação em duas etapas ligada, o sistema pede o código de novo.
+- **Confirmação automática com PicPay** (`picpay.js`, `bank-link.js`): opcional. O master cola em **Financeiro → Configuração** o `client_id` e o `client_secret` da integração Checkout do Painel PicPay Empresas. O segredo fica cifrado com chave derivada de `NOSTAY_MFA_KEY` e nunca volta para a tela. Cada cobrança vira um código Pix da própria conta, válido por 30 minutos.
+  - A confirmação vem de consulta ao PicPay (a cada 5 segundos com a página aberta, a cada minuto pelo servidor). Não há webhook para configurar, e nenhum aviso externo dá baixa.
+  - O sistema só cria e consulta cobranças. Ele não pede estorno nem transfere dinheiro.
+  - Pagamento feito em um código já trocado também entra. Valor diferente vai para revisão.
+  - Se o PicPay não responder, a cobrança usa a chave Pix de reserva, com conferência pelo extrato.
 - **Página de pagamento** (`/pagar/<reserva>`): o viajante escolhe total ou sinal, paga por QR Code ou Pix Copia e Cola com código próprio e avisa em **Já paguei**. Depois da baixa, o recibo fica em `/recibo/<pagamento>`.
 - **Extrato** (`src/statement.js`): o OFX ou CSV do banco é lido no navegador. Linhas com o código da cobrança vêm marcadas; as que só combinam por nome ou valor precisam de conferência. Só as linhas confirmadas vão ao servidor, e cada crédito vale uma única vez.
 - **Quem confere**: ninguém confirma o pagamento da própria viagem. Entre administradores, só o master confirma reservas de imóveis dele, porque é o dono da conta que recebe.

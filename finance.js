@@ -1,4 +1,5 @@
 import {migratePix,internalPix} from './pix.js';
+import {migrateBank,bankLink} from './bank-link.js';
 import {migratePayouts,payouts} from './payouts.js';
 import { randomUUID } from 'node:crypto';
 import { record } from './admin.js';
@@ -9,6 +10,7 @@ import { todayISO, validDate } from './src/rules.js';
 export function migrateFinance(db) {
   migratePayouts(db);
   migratePix(db);
+  migrateBank(db);
   db.exec(`CREATE TABLE IF NOT EXISTS policies(stay INTEGER PRIMARY KEY REFERENCES listings,deposit INTEGER NOT NULL,commission INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS contracts(booking TEXT PRIMARY KEY REFERENCES bookings,owner INTEGER REFERENCES users,deposit INTEGER NOT NULL,commission INTEGER NOT NULL,demo INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS movements(
@@ -28,7 +30,7 @@ export function migrateFinance(db) {
  CREATE TRIGGER IF NOT EXISTS move_terms AFTER UPDATE OF stayId ON bookings WHEN NEW.stayId<>OLD.stayId AND NEW.user IS NOT NULL BEGIN
  INSERT OR REPLACE INTO contracts SELECT NEW.id,owner,deposit,commission,demo FROM current_terms WHERE id=NEW.stayId; END;`);
 }
-export function finance({ db, transaction, fail, gateway, payoutSecret, reauth = () => {}, holdHours = 0 }) {
+export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecret, bankOptions, reauth = () => {}, holdHours = 0 }) {
   const find = (id) =>
     typeof id === 'string' && db.prepare('SELECT * FROM movements WHERE id=?').get(id);
   const rows = (id) => db.prepare('SELECT * FROM movements WHERE booking=? ORDER BY rowid DESC').all(id);
@@ -54,7 +56,12 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, reauth =
     );
   const requireProvider = (m) =>
     check(gateway && gateway.mode === m.mode, 'O ambiente do provedor mudou. Confira a configuração.');
-  const pix=internalPix({db,check,log,save});
+  const bank=bankLink({db,check,transaction,find,save,received:(booking)=>{
+    // One credit settles the booking: close any other code still open for it.
+    const r=contract(booking);
+    if(!summarize(r,rows(booking),todayISO()).due)closeOpen(booking,null,'Reserva já paga');
+  },secret:gateway?null:bankSecret,options:bankOptions});
+  const pix=internalPix({db,check,log,save,bank});
   const mode=()=>gateway?.mode||(pix.ways().length?'internal':'offline');
   // Hours to pay and the moment that rule started: the panel setting wins over the environment.
   const hold=()=>{const s=pix.settings();return s.since?s:{hold:holdHours,since:0}};
@@ -262,14 +269,34 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, reauth =
     transaction(() => save(m, next, actor));
     return next;
   }
-  async function create(b, user) {
+  async function create(b, user, ip) {
+    // Only guests of real bookings pay through the bank link; samples and manual records do not.
+    const r = b.action === 'charge' && b.method === 'PIX' && bank.active() && contract(b.booking);
+    const who = r && r.user === user.id && !r.demo ? bank.payer(b, user, ip) : null;
     const m = transaction(() => {
       const move=start(b,user);
-      if(move.mode==='internal')pix.issue(move);
+      if(move.mode==='internal'){if(who)bank.reserve(move);else pix.issue(move);}
       auto.enroll(move);
       return move;
     });
+    if (who && m.mode === 'internal') return bank.issue(m, who).catch((e) => fallback(m, e));
     return dispatch(m,user,b);
+  }
+  // Nobody saw a code yet, so it is safe to use the platform's own Pix key or to give up.
+  function fallback(m, e) {
+    transaction(() => {
+      if (e.kind !== 'refused' && pix.receiver()) {
+        db.prepare('DELETE FROM pix_orders WHERE movement=?').run(m.id);
+        pix.issue(m);
+      } else bank.quiet(find(m.id), 'Código Pix não gerado');
+    });
+    if (find(m.id).state === 'void')
+      fail(
+        e.kind === 'refused'
+          ? 'O PicPay não aceitou os dados. Confira o documento e tente de novo.'
+          : 'O Pix está fora do ar neste momento. Tente de novo em alguns minutos.',
+        502,
+      );
   }
   async function dispatch(m,user,b){
     if (m.state !== 'creating') return;
@@ -293,6 +320,10 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, reauth =
     authorize(r, user);
     const payout = m.kind === 'payout';
     if (payout || b.action === 'refund' || b.remote) admin(user);
+    if (b.action === 'sync' && m.mode === 'internal') {
+      check(pix.order(m.id)?.provider && bank.active());
+      return bank.look(m.id, 4000).catch(() => fail('O PicPay não respondeu. Tente de novo em alguns minutos.', 502));
+    }
     if (b.action === 'sync') return sync(m, user.id, b.remote);
     if (b.action === 'pix') {
       check((m.method === 'PIX' || m.mode === 'internal') && !payout && !r.cancelled && m.state === 'pending');
@@ -441,10 +472,12 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, reauth =
     return { ...(await pix.payoutQr(r, s.share, to)), cents: s.share, to };
   }
   // Closes charges nobody paid, so a cancelled booking does not wait for a check.
-  function closeOpen(booking, actor, detail) {
+  function closeOpen(booking, actor, detail, tell = false) {
     for (const m of rows(booking))
-      if (m.mode === 'internal' && m.kind === 'charge' && m.state === 'pending' && !pix.order(m.id)?.reported)
+      if (m.mode === 'internal' && m.kind === 'charge' && m.state === 'pending' && !pix.order(m.id)?.reported) {
         save(m, { state: 'void' }, actor, detail);
+        if (!tell) db.prepare('DELETE FROM payment_notices WHERE movement=?').run(m.id);
+      }
   }
   function expire(now = Date.now()) {
     const { hold: h, since } = ticking();
@@ -458,7 +491,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, reauth =
       .all(since, now - h * 3600000, new Date(now - 3600000).toISOString());
     for (const { id } of list)
       transaction(() => {
-        closeOpen(id, null, 'Prazo para pagamento encerrado');
+        closeOpen(id, null, 'Prazo para pagamento encerrado', true);
         db.prepare('UPDATE bookings SET cancelled=1 WHERE id=?').run(id);
         record(db, null, 'Reserva expirada sem pagamento', 'Reserva ' + id.slice(0, 8));
       });
@@ -514,10 +547,12 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, reauth =
       }
       res.json({ ok: true });
     },
-    view(req, res) {
+    watchBank: bank.watch,
+    async view(req, res) {
       const u = req.account,
         all = req.query.admin === '1';
       if (all) admin(u);
+      if (req.query.watch === '1') await bank.peek(u.id);
       const list = db
         .prepare(
           'SELECT id FROM bookings WHERE user IS NOT NULL AND (user=? OR ?=1) ORDER BY rowid DESC',
@@ -556,6 +591,8 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, reauth =
         payouts:auto.view(u,all),
         mode:mode(),
         ways:gateway?undefined:pix.ways(),
+        instant:bank.active(),
+        bank:all&&u.master&&!gateway?bank.view():undefined,
         receiver:all&&u.master&&!gateway?pix.receiver()||null:undefined,
         wire:all&&u.master&&!gateway?pix.wire()||null:undefined,
         hold:all&&u.master&&!gateway?hold().hold:undefined,
@@ -572,6 +609,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, reauth =
       // Whoever controls the receiving account controls the money: ask for the second factor again.
       if(b.action==='configurePix'&&!gateway)transaction(()=>{reauth(req);pix.setup(b,user)});
       else if(b.action==='configureWire'&&!gateway)transaction(()=>{reauth(req);pix.setupWire(b,user)});
+      else if(b.action==='configureBank'&&!gateway){transaction(()=>reauth(req));await bank.setup(b,user);}
       else if(b.action==='configureHold'&&!gateway)transaction(()=>pix.setupHold(b,user));
       else if(b.action==='statement')result=statement(b,user);
       else if(b.action==='payoutQr')result=await payoutQr(b,user);
@@ -585,7 +623,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, reauth =
       else if (b.action === 'policy') transaction(() => policy(b, user));
       else if (b.action === 'match') transaction(() => match(b, user));
       else if (b.action === 'unmatch') transaction(() => unmatch(b, user));
-      else if (['charge', 'manual', 'payout', 'recordPayout'].includes(b.action)) await create(b, user);
+      else if (['charge', 'manual', 'payout', 'recordPayout'].includes(b.action)) await create(b, user, req.ip);
       else result = await change(b, user);
       res.json({ ok: true, ...result });
     },

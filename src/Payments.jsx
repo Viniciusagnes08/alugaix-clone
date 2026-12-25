@@ -9,7 +9,7 @@ import { todayISO } from './rules';
 import './payments.css';
 export const cash = (n) => money(n / 100);
 export const cents = (v) => Math.round(Number(v) * 100);
-export function useFinance(admin = false, version) {
+export function useFinance(admin = false, version, watch = false) {
   const { user } = useSite();
   const [data, set] = useState(null),
     [error, setError] = useState(''),
@@ -18,7 +18,7 @@ export function useFinance(admin = false, version) {
     const id = ++seq.current;
     if (!user?.id || (admin && !user.modules?.includes('financeiro'))) return set(null);
     try {
-      const next = await request('finance' + (admin ? '?admin=1' : ''));
+      const next = await request('finance' + (admin ? '?admin=1' : watch ? '?watch=1' : ''));
       if (id === seq.current) {
         set({ ...next, uid: user.id });
         setError('');
@@ -29,7 +29,7 @@ export function useFinance(admin = false, version) {
         setError(e.message);
       }
     }
-  }, [user?.id, admin, user?.modules?.includes('financeiro')]);
+  }, [user?.id, admin, watch, user?.modules?.includes('financeiro')]);
   useEffect(() => {
     load();
   }, [load, version]);
@@ -293,12 +293,14 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                   </small>
                 )}
                 {m.pix&&<div>
-                  <small>Recebedor · {m.pix.receiver}</small>
+                  {m.pix.receiver&&<small>Recebedor · {m.pix.receiver}</small>}
                   <small>Código do pagamento: {m.pix.txid}</small>
                   {admin&&m.pix.proof&&<small>Transação informada pelo viajante: {m.pix.proof}</small>}
                   {m.state==='pending'&&(m.pix.reported?
                     <p role="status">Pagamento informado. Aguardando conferência no extrato. Não pague novamente.</p>:
-                    !admin&&!a.cancelled&&<p>Confira o recebedor e o valor no banco. Após pagar, avise a equipe abaixo.</p>)}
+                    !admin&&!a.cancelled&&!m.pix.provider&&<p>Confira o recebedor e o valor no banco. Após pagar, avise a equipe abaixo.</p>)}
+                  {admin&&m.pix.provider&&<small>{m.state==='pending'?'Cobrança no PicPay, com confirmação automática':'Cobrança no PicPay'}</small>}
+                  {admin&&m.pix.provider&&m.state==='review'&&<p>O PicPay não confirmou este valor. Confira no painel do PicPay e encerre a cobrança. Se o dinheiro entrou, registre como recebimento externo.</p>}
                   {m.state==='pending'&&admin&&<button className="paygo" onClick={()=>start('confirmPix',m)}>Conferir crédito</button>}
                 </div>}
                 {m.state === 'pending' && !a.cancelled && m.kind === 'charge' && m.mode !== 'demo' && !m.pix?.reported && (
@@ -340,7 +342,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                   </>
                 )}
                 <div className="payactions">
-                  {m.pix&&!admin&&!m.pix.reported&&m.state==='pending'&&!a.cancelled&&
+                  {m.pix&&!admin&&!m.pix.reported&&!m.pix.provider&&m.state==='pending'&&!a.cancelled&&
                     <button disabled={busy} onClick={()=>run({action:'reportPix',id:m.id})}>Já fiz o Pix</button>}
                   {m.mode === 'demo' && m.state === 'pending' && !a.cancelled && (
                     <button
@@ -352,18 +354,18 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                       Simular aprovação
                     </button>
                   )}
-                  {['live', 'sandbox'].includes(m.mode) && !['refunded', 'void'].includes(m.state) && (
+                  {(['live', 'sandbox'].includes(m.mode) ? !['refunded', 'void'].includes(m.state) : admin && m.pix?.provider && m.state === 'pending') && (
                     <button
                       disabled={busy}
                       onClick={() =>
-                        admin && !m.remote ? start('sync', m) : run({ action: 'sync', id: m.id })
+                        admin && !m.remote && m.mode !== 'internal' ? start('sync', m) : run({ action: 'sync', id: m.id })
                       }
                     >
                       <RotateCw size={14} />
                       Consultar
                     </button>
                   )}
-                  {m.kind === 'charge' && m.state === 'pending' && (!m.pix||admin) && (
+                  {m.kind === 'charge' && (m.state === 'pending' || (m.state === 'review' && m.pix?.provider)) && (!m.pix||admin) && (
                     <button onClick={() => start('void', m)}>Cancelar cobrança</button>
                   )}
                   {admin &&
@@ -525,7 +527,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                 </label>
               </>
             )}
-            {stage==='void'&&move.pix&&<label><input type="checkbox" name="checked" required/> Conferi o extrato e não houve crédito. O código estático ainda pode ser pago pelo banco.</label>}
+            {stage==='void'&&move.pix&&<label><input type="checkbox" name="checked" required/> {move.pix.provider?'Conferi esta cobrança no painel do PicPay.':'Conferi o extrato e não houve crédito. O código estático ainda pode ser pago pelo banco.'}</label>}
             {stage === 'void' && <p>Cancelar a cobrança de {cash(move.cents)} mantém a reserva.</p>}
             {stage === 'refund' && (
               <>

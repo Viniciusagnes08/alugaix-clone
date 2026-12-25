@@ -306,3 +306,9 @@
   .ops .pay-status, .pay-form { grid-template-columns: minmax(0, 1fr); }
   .pay-lines li, .pay-lines li.bad { grid-template-columns: minmax(0, 1fr); justify-items: start; }
 }
+
+.pay-steps { margin: 14px 0 0; padding-left: 20px; display: grid; gap: 6px; line-height: 1.5; }
+.ops .pay-steps a { color: #2546b8; text-decoration: underline; text-underline-offset: 3px; }
+.ops .desk-pay .pay-warn { background: #fff6e8; color: #914411; border-radius: 10px; padding: 10px 14px; margin-top: 10px; }
+.ops .desk-pay .box h2 .badge { font-family: var(--font-body); font-weight: 600; letter-spacing: 0; }
+.ops .desk-pay .pay-form + .method, .ops .desk-pay .box > p.method { margin-top: 12px; }

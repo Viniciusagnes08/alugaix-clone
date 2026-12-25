@@ -12,7 +12,7 @@ import { rateLimit } from 'express-rate-limit';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { digest, hashPassword, matchesPassword, validOrigin } from './security.js';
-import { migrateMfa, mfaKey, payoutKey, consumeMfaFactor } from './mfa-storage.js';
+import { migrateMfa, mfaKey, payoutKey, bankKey, consumeMfaFactor } from './mfa-storage.js';
 import { migrateAccountTokens, issueAccountToken, consumeAccountToken } from './account-tokens.js';
 import { accountMailConfig, sendAccountMail } from './account-mail.js';
 import { installAccount } from './account.js';
@@ -182,6 +182,8 @@ export function createApi(file, gateway = null, options = {}) {
     gateway,
     holdHours: limits.hold,
     payoutSecret: payoutKey(env),
+    bankSecret: bankKey(env),
+    bankOptions: options.picpay,
     reauth: (req) => requireMfa(req, req.account.id, Date.now()),
   });
   if(gateway?.webhook)api.post(gateway.webhook, express.json({ limit: '1mb' }), billing.webhook);
@@ -724,6 +726,7 @@ export function createApi(file, gateway = null, options = {}) {
   return {
     api,
     payHosts: billing.payHosts,
+    watchBank: billing.watchBank,
     updateExchange: exchange.refresh,
     run: async () => {
       billing.expire();

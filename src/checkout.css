@@ -97,6 +97,19 @@
 .co-receipt dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
 .co-receipt footer { color: var(--muted); font-size: 13.5px; margin-top: 22px; }
 
+.co-doc { margin-top: 24px; }
+.co-doc label { display: grid; gap: 8px; }
+.co-doc span { font-weight: 600; }
+.co-doc input { border: 1px solid var(--line-2); border-radius: 14px; padding: 13px 16px; font: 400 16px var(--font-body); width: 100%; font-variant-numeric: tabular-nums; }
+.co-doc p { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+.co .co-doc p button { border: 0; background: none; padding: 0; color: var(--brand-ink); text-decoration: underline; text-underline-offset: 3px; font-size: 14px; }
+.co-live { display: flex; align-items: center; gap: 16px; margin: 20px 0 0; padding: 16px 20px; border-radius: 16px; background: var(--brand-soft); color: var(--ink-2); font-size: 14.5px; }
+.co-live b { display: block; color: var(--ink); font-size: 16px; }
+.co-live i { position: relative; width: 14px; height: 14px; border-radius: 50%; background: var(--brand); flex: none; }
+.co-live i::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--brand); animation: co-pulse 1.8s ease-out infinite; }
+@keyframes co-pulse { to { transform: scale(2.8); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .co-live i::after { animation: none; } }
+
 @media (max-width: 960px) {
   .co-grid { grid-template-columns: minmax(0, 1fr); gap: 34px; }
   .co-side { position: static; }

@@ -1,6 +1,6 @@
 // Administration of the platform's own payments: setup, statement import and host payouts.
 import React, { useState } from 'react';
-import { Check, CircleAlert, CircleCheck, Copy, FileUp, Globe, QrCode, Timer } from 'lucide-react';
+import { Check, CircleAlert, CircleCheck, Copy, FileUp, Globe, QrCode, Timer, Zap } from 'lucide-react';
 import { request, Modal } from './Store';
 import { cash } from './Payments';
 import { entries, label, methods } from './billing';
@@ -44,21 +44,25 @@ export function PaySetup({ data, reload, say }) {
     if (off && !window.confirm('Desligar esta forma de pagamento? Os viajantes deixam de vê-la.')) return;
     send(action, { ...map(Object.fromEntries(f)), checked: f.has('checked'), ...(off ? { disable: true } : {}) });
   };
-  const { receiver, wire, hold } = data;
+  const { receiver, wire, hold, bank } = data;
+  const active = receiver || wire || bank?.on;
   const steps = [
-    [!!receiver, 'Chave Pix que recebe'],
+    [bank?.on && !bank.problem, 'Pix com confirmação automática (PicPay)'],
+    [!!receiver, bank?.on ? 'Chave Pix de reserva' : 'Chave Pix que recebe'],
     [hold > 0, 'Prazo para o viajante pagar'],
     [!!wire, 'Transferência para quem mora fora (opcional)'],
   ];
   return (
     <>
-      <section className={'box pay-status ' + (receiver || wire ? 'on' : '')}>
+      <section className={'box pay-status ' + (active ? 'on' : '')}>
         <div>
-          <h2>{receiver || wire ? 'Recebendo pagamentos' : 'Pagamento desligado'}</h2>
+          <h2>{active ? 'Recebendo pagamentos' : 'Pagamento desligado'}</h2>
           <p>
-            {receiver || wire
-              ? 'O dinheiro cai direto na conta informada abaixo. Confira os créditos em Extrato.'
-              : 'Informe sua chave Pix para começar a receber. O dinheiro cai direto na sua conta, sem intermediário.'}
+            {bank?.on
+              ? 'O Pix cai na sua conta PicPay e é confirmado sozinho. As transferências você confere em Extrato.'
+              : active
+                ? 'O dinheiro cai direto na conta informada abaixo. Confira os créditos em Extrato.'
+                : 'Ligue o PicPay ou informe sua chave Pix para começar a receber.'}
           </p>
         </div>
         <ul>
@@ -69,11 +73,102 @@ export function PaySetup({ data, reload, say }) {
           ))}
         </ul>
       </section>
+      {bank && (
+        <section className="box">
+          <h2>
+            <Zap size={18} /> Pix com confirmação automática · PicPay
+            {bank.on && <span className={'badge ' + (bank.problem ? 'off' : '')}>{bank.problem ? 'Com problema' : 'Ligado'}</span>}
+          </h2>
+          <p>
+            Cada reserva ganha um código Pix da sua conta PicPay Empresas. Quando o dinheiro cai, a reserva é marcada como paga em
+            segundos.
+          </p>
+          {bank.on && (
+            <p className={bank.problem ? 'pay-warn' : 'method'}>
+              {bank.problem === 'credentials'
+                ? 'O PicPay recusou as credenciais. Gere um novo token e salve abaixo.'
+                : bank.problem
+                  ? 'O PicPay não está respondendo. Novas cobranças usam sua chave Pix de reserva, se houver.'
+                  : bank.at
+                    ? 'Última resposta do PicPay: ' + new Date(bank.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+                    : 'Aguardando a primeira cobrança.'}
+            </p>
+          )}
+          {!bank.available ? (
+            <p role="alert">O servidor precisa da variável NOSTAY_MFA_KEY para guardar as credenciais com segurança.</p>
+          ) : (
+            <>
+              <ol className="pay-steps">
+                <li>
+                  Entre no{' '}
+                  <a href="https://painel-empresas.picpay.com/login" target="_blank" rel="noreferrer">
+                    Painel PicPay Empresas
+                  </a>
+                  .
+                </li>
+                <li>
+                  Abra <b>Integrações</b> e, em <b>Checkout</b>, clique em <b>Gerar Token</b>.
+                </li>
+                <li>Copie os dois códigos para cá. O PicPay mostra o client_secret uma única vez.</li>
+              </ol>
+              <form
+                key={'b' + bank.client + bank.on}
+                className="pay-form"
+                onSubmit={submit('configureBank', (f) => ({
+                  clientId: f.clientId,
+                  clientSecret: f.clientSecret,
+                  mfaCode: f.mfaCode,
+                  fee: Math.round(Number(f.fee) * 100),
+                }))}
+              >
+                <label>
+                  client_id
+                  <input name="clientId" required maxLength={200} autoComplete="off" spellCheck="false" defaultValue={bank.client} />
+                </label>
+                <label>
+                  client_secret
+                  <input
+                    name="clientSecret"
+                    type="password"
+                    required
+                    maxLength={400}
+                    autoComplete="new-password"
+                    placeholder={bank.on ? 'Guardado. Preencha só para trocar.' : ''}
+                  />
+                </label>
+                <label>
+                  Tarifa do PicPay por Pix (%)
+                  <input name="fee" type="number" min="0" max="10" step="0.01" required defaultValue={bank.fee / 100} />
+                </label>
+                <CodeField show={second === 'configureBank'} />
+                {problem.configureBank && <p role="alert">{problem.configureBank}</p>}
+                <div className="controls">
+                  <button className="primary" disabled={busy}>
+                    {busy ? 'Testando…' : bank.on ? 'Testar e salvar' : 'Testar e ligar'}
+                  </button>
+                  {bank.on && (
+                    <button value="off" formNoValidate disabled={busy}>
+                      Desligar
+                    </button>
+                  )}
+                </div>
+              </form>
+              <p className="method">
+                Confira a tarifa no seu painel do PicPay. Ela é descontada antes de calcular a comissão e o repasse do anfitrião.
+              </p>
+            </>
+          )}
+        </section>
+      )}
       <section className="box">
         <h2>
-          <QrCode size={18} /> Pix
+          <QrCode size={18} /> {bank?.on ? 'Chave Pix de reserva' : 'Chave Pix'}
         </h2>
-        <p>O código mostra esta chave e este nome a quem paga. Prefira uma chave aleatória da conta da empresa.</p>
+        <p>
+          {bank?.on
+            ? 'Entra em uso só se o PicPay sair do ar. Nesse caso, você confere o crédito pelo extrato.'
+            : 'O código mostra esta chave e este nome a quem paga. Você confere os créditos pelo extrato. Prefira uma chave aleatória da conta da empresa.'}
+        </p>
         <form key={'p' + (receiver?.pixKey || '')} className="pay-form" onSubmit={submit('configurePix')}>
           <label className="wide">
             Chave Pix
