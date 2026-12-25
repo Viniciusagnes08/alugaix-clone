@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useSite, Modal } from './Store';
 import { readFilters, searchURL, filterStays, formatDate } from './booking';
+import { tr } from './i18n';
 import { amenities, quote } from './rules';
 const MapPanel = React.lazy(() => import('./SearchMap'));
 import { SlidersHorizontal, Map as MapIcon, List, X } from 'lucide-react';
@@ -80,7 +81,7 @@ function Filters({ filters, close, navigate }) {
                   })
                 }
               />
-              {x}
+              {tr(x)}
             </label>
           ))}
         </div>
@@ -187,7 +188,7 @@ export default function Results({ path, navigate, Card, Link }) {
               key={x}
               onClick={() => navigate(searchURL({ ...f, features: f.features.filter((t) => t !== x) }))}
             >
-              {x}
+              {tr(x)}
               <X size={13} />
             </button>
           ))}

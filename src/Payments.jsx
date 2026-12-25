@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, request, useSite } from './Store';
 import { CreditCard, QrCode, ArrowUpRight, CheckCircle2, ReceiptText, RotateCw } from 'lucide-react';
+import { tr } from './i18n';
 import { money } from './data';
 import { states, label, methods, environments } from './billing';
 import { br } from './reports';
@@ -112,7 +113,7 @@ export function GuestBill({ account: a, stay, load, checkout=false }) {
         <ArrowUpRight size={15} />
       </button>
       <span>
-        {a.status}
+        {tr(a.status)}
         {!!a.due && !a.cancelled ? ' · ' + cash(a.due) : ''}
       </span>
       {show && <Payment key={a.id} checkout={checkout} a={a} title={stay.name} close={() => setShow(false)} load={load} />}
@@ -218,7 +219,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
         <div className="pay-title">
           <b>{title}</b>
           <small>
-            #{a.id.slice(0, 8)} · {a.status}
+            #{a.id.slice(0, 8)} · {tr(a.status)}
           </small>
         </div>
         {test && (

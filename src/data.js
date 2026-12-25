@@ -9,4 +9,4 @@ export const stays = [
   { id: 8, name: 'Estúdio contemporâneo com charme', city: 'Toledo', area: 'Centro', guests: 2, rooms: 1, beds: 1, baths: 1, price: 85, rating: 5.0, reviews: 11, image: '/images/stay-8.jpg', lat: -24.728, lng: -53.738 }
 ];
 
-export const money = value => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
+export const money = value => new Intl.NumberFormat(globalThis.__vemoraLocale || 'pt-BR', { style: 'currency', currency: 'BRL', currencyDisplay: 'narrowSymbol' }).format(value);

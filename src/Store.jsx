@@ -1,5 +1,6 @@
 import PaymentNotices from './PaymentNotices';
 import React, { useState, useContext, useEffect, useCallback, createContext, useRef } from 'react';
+import { tr, lang } from './i18n';
 import { Heart, X } from 'lucide-react';
 export const Site = createContext(null);
 export const useSite = () => useContext(Site);
@@ -16,7 +17,7 @@ export async function request(route, body) {
   );
   const data = await res.json().catch(() => null);
   if (!res.ok || !data)
-    throw Object.assign(new Error(data?.error || 'Serviço indisponível. Tente novamente.'), {
+    throw Object.assign(new Error(data?.error ? tr(data.error) : 'Serviço indisponível. Tente novamente.'), {
       status: res.status,
       data: data || {},
     });
@@ -38,6 +39,11 @@ export function Store({ children }) {
     const id = ++seq.current;
     try {
       const next = await request('state');
+      // Sample listings come with the product, so their names follow the language too.
+      if (lang !== 'pt')
+        next.list = next.list.map((s) =>
+          s.demo && !(next.user && s.owner === next.user.id) ? { ...s, name: tr(s.name), area: tr(s.area) } : s,
+        );
       if (seq.current === id) {
         setData(next);
         setError('');

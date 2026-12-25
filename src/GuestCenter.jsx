@@ -8,6 +8,7 @@ import {
   KeyRound,
   Check,
 } from 'lucide-react';
+import { tr } from './i18n';
 import { request, Modal } from './Store';
 import './messages.css';
 export const stamp = (n) =>
@@ -101,12 +102,12 @@ export function GuestCenter({ messages, list, mine }) {
               </div>
               {data.inbox.map((j) => (
                 <section key={j.id} className={j.seen ? 'note' : 'note fresh'}>
-                  <b>{j.title}</b>
+                  <b>{tr(j.title)}</b>
                   <small>
                     {stamp(j.updated)} ·{' '}
                     {list.find((s) => s.id === mine.find((r) => r.id === j.booking)?.stayId)?.name}
                   </small>
-                  <p>{j.body}</p>
+                  <p>{tr(j.body)}</p>
                   <button
                     onClick={() => {
                       close();

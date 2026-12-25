@@ -50,7 +50,7 @@ export default function PaymentNotices({user,request}){
     {success?<CircleCheck size={23}/>:<Clock3 size={23}/>}
     <div><strong>{title(item)}</strong>
       <p>{money(item.cents/100)}{item.part==='deposit'?' de sinal':''} · {item.stay} · #{item.booking}</p>
-      <small>{new Date(item.recorded.replace(' ','T')+'Z').toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}</small>
+      <small>{new Date(item.recorded.replace(' ','T')+'Z').toLocaleString('pt-BR',{dateStyle: 'medium',timeStyle:'short'})}</small>
       <div><a href={url}>Ver {item.role==='admin'?'financeiro':item.role==='host'?'ganhos':'pagamentos'}</a>
       {items.length>1&&<button onClick={()=>check(item.id)}>Próximo aviso →</button>}</div>
       {error&&<small>Não foi possível marcar como lido.</small>}

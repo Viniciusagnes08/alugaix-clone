@@ -149,3 +149,12 @@ Publique sempre a partir de um commit da `main` com `npm test` e `npm run build`
 As fotografias foram obtidas no [Pexels](https://www.pexels.com/license/), em páginas marcadas como gratuitas para uso. Os identificadores de origem são `19650953`, `18470967`, `6764827`, `11296221`, `19277901`, `6186821`, `7147291` e `7534275`. Não são imagens do Alugaix e não representam os imóveis fictícios.
 
 O mapa usa [OpenStreetMap](https://www.openstreetmap.org/copyright) via Leaflet e exige conexão com a internet para carregar os blocos de mapa.
+
+## Idiomas
+
+O site público existe em português, inglês e espanhol. O código continua escrito em português: na montagem, `i18n-plugin.js` encontra cada texto visível e o liga aos dicionários em `src/locales/en.json` e `src/locales/es.json`.
+
+- O idioma vem da escolha do visitante (seletor no topo e no rodapé), do endereço (`?lang=en`) ou do navegador. Navegadores em outros idiomas veem inglês.
+- Ao criar ou mudar um texto, inclua a tradução nos dois dicionários. `npm test` aponta o que faltar.
+- Textos vindos do servidor (erros e avisos) são traduzidos na exibição por `tr()`. Status e comodidades continuam gravados em português no banco.
+- O painel administrativo, os e-mails e os anúncios escritos por anfitriões não são traduzidos.

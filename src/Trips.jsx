@@ -7,7 +7,8 @@ import React, { useState } from 'react';
 import { useSite, request, Modal } from './Store';
 import { readRequests, removeRequest, nightsBetween, todayISO } from './booking';
 import { money } from './data';
-const full = (s) => new Date(s + 'T12:00:00').toLocaleDateString('pt-BR');
+import { br } from './reports';
+const full = (s) => br(s);
 const tabs=[
   ['inicio','Visão geral',LayoutDashboard],['reservas','Reservas',CalendarCheck],['viagens','Viagens',Compass],
   ['pagamentos','Pagamentos',Wallet],['favoritos','Favoritos',Heart],['mensagens','Mensagens',MessageCircle]

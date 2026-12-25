@@ -3,7 +3,7 @@ import {Send} from 'lucide-react';
 import {useSite, request} from './Store';
 import './traveler.css';
 
-const date=ts=>new Date(ts).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
+const date=ts=>new Date(ts).toLocaleString('pt-BR',{dateStyle: 'medium',timeStyle:'short'});
 export default function Chat({host=false,path,navigate}){
   const {list,refresh}=useSite();
   const query=new URLSearchParams(path.split('?')[1]);

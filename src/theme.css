@@ -1935,3 +1935,64 @@ td.wrap {
   --sun: #ff8a55;
   color: #fffaf2;
 }
+/* Language picker */
+.lang-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  color: var(--ink-2);
+  border-radius: 999px;
+}
+.lang-picker select {
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 4px 2px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lang-picker.compact {
+  flex: none;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.lang-picker.compact:hover {
+  background: var(--sand);
+}
+/* The native list opens over the whole button; only the language code is drawn. */
+.lang-picker.compact select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+.lang-picker.compact:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--brand) 55%, white);
+  outline-offset: 2px;
+}
+.lang-picker option {
+  color: var(--ink);
+  background: var(--surface);
+}
+@media (max-width: 760px) {
+  .lang-picker.compact {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+  .lang-picker.compact span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .header-inner {
+    grid-template-columns: 1fr auto;
+    column-gap: 8px;
+  }
+}

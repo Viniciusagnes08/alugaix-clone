@@ -329,7 +329,7 @@ function Security() {
           {data.sessions.map((session, i) => (
             <li key={i}>
               <b>{session.current ? 'Este aparelho' : 'Outro aparelho'}</b>
-              <span>Expira em {new Date(session.expires).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
+              <span>Expira em {new Date(session.expires).toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' })}</span>
             </li>
           ))}
         </ul>

@@ -2,7 +2,12 @@ import { available, normalize, nightsBetween, quote, addDays, todayISO } from '.
 export { available, todayISO, addDays, nightsBetween } from './rules.js';
 const STORAGE_KEY = 'nostay-demo-requests-v1';
 export function formatDate(iso, fallback = 'Quando?') {
-  if (iso && iso.slice(0, 4) !== todayISO().slice(0, 4)) return iso.split('-').reverse().join('/');
+  if (iso && iso.slice(0, 4) !== todayISO().slice(0, 4)) {
+    const code = globalThis.__vemoraLocale || 'pt';
+    return code.startsWith('pt')
+      ? iso.split('-').reverse().join('/')
+      : new Date(`${iso}T12:00:00`).toLocaleDateString(code, { day: 'numeric', month: 'short', year: 'numeric' });
+  }
   return iso
     ? new Date(`${iso}T12:00:00`).toLocaleDateString('pt-BR', {
         day: '2-digit',

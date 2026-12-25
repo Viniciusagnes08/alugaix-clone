@@ -5,6 +5,7 @@ const LocationPicker = React.lazy(() => import('./LocationPicker'));
 import React, { useState, useEffect, useRef } from 'react';
 import { useSite, request } from './Store';
 import { amenities, addDays, todayISO } from './rules';
+import { tr } from './i18n';
 import { money } from './data';
 import { Compass, House, MapPin, ImagePlus, ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
 export const loginFor = (path) => '/entrar?voltar=' + encodeURIComponent(path);
@@ -338,7 +339,7 @@ export function Listing({ navigate }) {
           {amenities.map((x) => (
             <label key={x}>
               <input name="feature" type="checkbox" value={x} />
-              {x}
+              {tr(x)}
             </label>
           ))}
         </div>

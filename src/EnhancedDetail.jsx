@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useSite, Like, Modal, request } from './Store';
 import { loginFor } from './Account';
 import BookingCalendar from './BookingCalendar';
+import { tr } from './i18n';
 import { money } from './data';
 import { quote, available, todayISO, addDays } from './rules';
 import { readFilters, formatDate, searchURL, saveRequest, readRequests } from './booking';
@@ -264,7 +265,7 @@ export default function Detail({ id, path, navigate }) {
               <div className="amenities">
                 {stay.features.map((x) => (
                   <span key={x}>
-                    <Check size={17} /> {x}
+                    <Check size={17} /> {tr(x)}
                   </span>
                 ))}
               </div>

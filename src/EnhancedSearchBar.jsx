@@ -5,6 +5,7 @@ import { normalize } from './rules';
 import { CircleUserRound, LayoutDashboard, Menu, Search } from 'lucide-react';
 import BookingCalendar from './BookingCalendar';
 import Logo from './Logo';
+import LanguagePicker from './LanguagePicker';
 import { formatDate, readFilters } from './booking';
 
 export default function EnhancedSearchBar({ path, navigate, Link }) {
@@ -268,6 +269,7 @@ export default function EnhancedSearchBar({ path, navigate, Link }) {
             <Link to={user ? '/anfitriao' : '/proprietarios'} navigate={navigate} className="host-link">
               {user?.marketMode === 'host' ? 'Painel do anfitrião' : 'Anuncie seu imóvel'}
             </Link>
+            <LanguagePicker compact />
             <div className="menu-area">
               <button
                 className="account-pill"

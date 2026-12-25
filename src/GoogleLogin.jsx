@@ -6,7 +6,7 @@ function loadGoogle() {
   if (window.google?.accounts?.id) return Promise.resolve();
   return loading ??= new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client?hl=pt-BR';
+    script.src = 'https://accounts.google.com/gsi/client?hl=' + 'pt-BR';
     script.onload = resolve;
     script.onerror = () => { loading = null; reject(new Error('Google indisponível. Entre com sua senha.')); };
     document.head.appendChild(script);

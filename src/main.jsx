@@ -33,6 +33,8 @@ import EnhancedSearchResults from './EnhancedSearchResults';
 import EnhancedDetail from './EnhancedDetail';
 import Logo from './Logo';
 import { Contact, Privacy } from './Pages';
+import LanguagePicker from './LanguagePicker';
+import { crossesInternal } from './i18n';
 import './style.css';
 import './upgrade.css';
 import './theme.css';
@@ -48,6 +50,8 @@ function usePath() {
     return () => window.removeEventListener('popstate', fn);
   }, []);
   const navigate = (to) => {
+    // The administration panel is always in Portuguese, so entering or leaving it reloads the page.
+    if (crossesInternal(to)) return window.location.assign(to);
     window.history.pushState({}, '', to);
     setPath(to);
     window.scrollTo(0, 0);
@@ -100,7 +104,7 @@ function Card({ stay, navigate, query = '', price, active, onHover }) {
       <Link to={`/imovel/${stay.id}${query}`} navigate={navigate} className="stay-card">
         <div className="card-media">
           <img src={stay.image} alt="" loading="lazy" />
-          {badge && <span className={'card-badge ' + (badge === 'Oferta' ? 'deal' : '')}>{badge}</span>}
+          {badge && <span className={'card-badge ' + (!stay.review && !stay.demo && onOffer(stay) ? 'deal' : '')}>{badge}</span>}
         </div>
         <div className="card-line">
           <strong>{stay.name}</strong>
@@ -177,7 +181,8 @@ function Footer({ navigate }) {
       </div>
       <div className="footer-bottom">
         <span>© {new Date().getFullYear()} Vemora Host</span>
-        <span>Preços em reais (R$) · Português (Brasil)</span>
+        <span>Preços em reais (R$)</span>
+        <LanguagePicker />
       </div>
     </footer>
   );
