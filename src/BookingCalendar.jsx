@@ -6,7 +6,7 @@ import { formatDate } from './booking';
 import { money } from './data';
 const monthOf = (s) => new Date(s.slice(0, 7) + '-01T12:00:00');
 const shift = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1, 12);
-export default function BookingCalendar({ start, end, onChange, onClose, stay, checkout = false }) {
+export default function BookingCalendar({ start, end, onChange, onClose, stay, checkout = false, inline = false }) {
   const { ranges } = useSite(),
     today = todayISO(),
     limit = addDays(today, 730);
@@ -28,6 +28,8 @@ export default function BookingCalendar({ start, end, onChange, onClose, stay, c
     } else {
       setB(s);
       setPicking(false);
+      // On the listing page the choice goes straight to the booking box.
+      if (inline && available(stay.id, a, s, ranges, today)) onChange(a, s);
     }
   };
   function renderMonth(m) {
@@ -94,16 +96,14 @@ export default function BookingCalendar({ start, end, onChange, onClose, stay, c
       </section>
     );
   }
-  return (
-    <Modal title={picking ? 'Escolha o check-out' : 'Datas da estadia'} close={onClose} kind="dates">
-      <div className="date-summary">
-        {a ? formatDate(a) : 'Check-in'} — {b ? formatDate(b) : 'Check-out'}
-        {price && (
-          <b>
-            {price.nights} noite{price.nights > 1 ? 's' : ''} · {money(price.total)}
-          </b>
-        )}
-      </div>
+  const clear = () => {
+    setA('');
+    setB('');
+    setPicking(false);
+    if (inline) onChange('', '');
+  };
+  const body = (
+    <>
       <div className="cal-body">
         <button
           className="prev"
@@ -128,15 +128,36 @@ export default function BookingCalendar({ start, end, onChange, onClose, stay, c
           Diárias em R$ · <span>Oferta</span> · <s>Indisponível</s>
         </p>
       )}
+    </>
+  );
+  if (inline)
+    return (
+      <div className="inline-dates">
+        {body}
+        {invalid && b && <p role="alert">O período contém noites indisponíveis. Escolha novas datas.</p>}
+        {a && (
+          <button className="plain" onClick={clear}>
+            Limpar datas
+          </button>
+        )}
+      </div>
+    );
+  return (
+    <Modal title={picking ? 'Escolha o check-out' : 'Datas da estadia'} close={onClose} kind="dates">
+      <div className="date-summary">
+        {a ? formatDate(a) : 'Check-in'} — {b ? formatDate(b) : 'Check-out'}
+        {price && (
+          <b>
+            {price.nights} noite{price.nights > 1 ? 's' : ''} · {money(price.total)}
+          </b>
+        )}
+      </div>
+      {body}
       {invalid && b && <p role="alert">O período contém noites indisponíveis. Escolha novas datas.</p>}
       <div className="sheet-actions">
         <button
           className="plain"
-          onClick={() => {
-            setA('');
-            setB('');
-            setPicking(false);
-          }}
+          onClick={clear}
         >
           Limpar datas
         </button>

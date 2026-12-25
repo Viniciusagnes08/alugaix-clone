@@ -547,7 +547,7 @@ function App() {
   else if (pathname === '/buscar')
     page = <EnhancedSearchResults path={path} navigate={navigate} Card={Card} Link={Link} />;
   else if (pathname.startsWith('/imovel/'))
-    page = <EnhancedDetail key={path} id={pathname.split('/')[2]} path={path} navigate={navigate} />;
+    page = <EnhancedDetail key={path} id={pathname.split('/')[2]} path={path} navigate={navigate} Card={Card} />;
   else if (pathname === '/proprietarios') page = <Owners navigate={navigate} />;
   else if (pathname === '/assinatura') page = <Subscription navigate={navigate} />;
   else if (pathname === '/entrar') page = <Login navigate={navigate} path={path} />;

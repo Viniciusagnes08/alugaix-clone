@@ -2,83 +2,12 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useSite, Like, Modal, request } from './Store';
 import { loginFor } from './Account';
 import BookingCalendar from './BookingCalendar';
-import { tr } from './i18n';
 import { money } from './data';
 import { Approx, CurrencyNote } from './Currency';
-import { quote, available, todayISO, addDays } from './rules';
+import { amenities, quote, available, todayISO, addDays } from './rules';
 import { readFilters, formatDate, searchURL, saveRequest, readRequests } from './booking';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Share2,
-  Images,
-  Check,
-  CalendarDays,
-  UsersRound,
-  Star,
-  MessageCircle,
-} from 'lucide-react';
-function Gallery({ stay }) {
-  const [index, set] = useState(null),
-    touch = useRef(0);
-  const photos = stay.photos,
-    n = photos.length;
-  function step(by) {
-    set((i) => (i + by + n) % n);
-  }
-  useEffect(() => {
-    if (index === null) return;
-    const key = (e) => {
-      if (e.key === 'ArrowLeft') step(-1);
-      if (e.key === 'ArrowRight') step(1);
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [index]);
-  return (
-    <>
-      <div className={'gallery count-' + Math.min(n, 5)}>
-        {photos.slice(0, 5).map((photo, i) => (
-          <button
-            key={i}
-            className={i === 0 ? 'gallery-main' : ''}
-            onClick={() => set(i)}
-            aria-label={'Abrir foto ' + (i + 1)}
-          >
-            <img src={photo} alt={stay.name + ' · ' + (i + 1)} />
-          </button>
-        ))}
-        <button className="show-photos" onClick={() => set(0)}>
-          <Images size={17} /> {n === 1 ? 'Ampliar foto' : 'Ver ' + n + ' fotos'}
-        </button>
-      </div>
-      {index !== null && (
-        <Modal title={index + 1 + ' / ' + n} close={() => set(null)} kind="viewer">
-          <div
-            className="frame"
-            onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
-            onTouchEnd={(e) => {
-              const dx = e.changedTouches[0].clientX - touch.current;
-              if (Math.abs(dx) > 45) step(dx < 0 ? 1 : -1);
-            }}
-          >
-            <img src={photos[index]} alt={stay.name} />
-            {n > 1 && (
-              <>
-                <button aria-label="Anterior" onClick={() => step(-1)}>
-                  <ChevronLeft />
-                </button>
-                <button aria-label="Próxima" onClick={() => step(1)}>
-                  <ChevronRight />
-                </button>
-              </>
-            )}
-          </div>
-        </Modal>
-      )}
-    </>
-  );
-}
+import { ArrowLeft, Share2, Check, CalendarDays, UsersRound, Star, MessageCircle } from 'lucide-react';
+import { Gallery, SectionNav, Facts, Highlights, Amenities, Location, GoodToKnow, Assurances } from './DetailParts';
 function Total({ price, stay }) {
   if (!price) return null;
   return (
@@ -108,7 +37,7 @@ function Total({ price, stay }) {
     </div>
   );
 }
-export default function Detail({ id, path, navigate }) {
+export default function Detail({ id, path, navigate, Card }) {
   const { user, list, ranges, mine, refresh } = useSite();
   const stay = list.find((s) => s.id === Number(id));
   const initial = readFilters(path);
@@ -192,6 +121,22 @@ export default function Detail({ id, path, navigate }) {
       setError(e.message);
     }
   }
+  const sections = [
+    ['fotos', 'Fotos'],
+    ['espaco', 'O espaço'],
+    ...(stay.features.length ? [['comodidades', 'Comodidades']] : []),
+    ...(stay.paused ? [] : [['datas', 'Datas']]),
+    ['local', 'Localização'],
+    ['avaliacoes', 'Avaliações'],
+    ['saber', 'Regras'],
+  ];
+  const others = list
+    .filter((s) => s.id !== stay.id && !s.paused && !s.review)
+    .sort((x, y) => (y.city === stay.city) - (x.city === stay.city) || Math.abs(x.price - stay.price) - Math.abs(y.price - stay.price))
+    .slice(0, 4);
+  const sameCity = others.length > 0 && others.every((s) => s.city === stay.city);
+  const chat = '/viajante?aba=mensagens&imovel=' + stay.id;
+  const talk = () => navigate(user ? chat : loginFor(chat));
   const share = async () => {
     try {
       await navigator.clipboard.writeText(location.origin + href);
@@ -211,6 +156,9 @@ export default function Detail({ id, path, navigate }) {
       ) : stay.paused ? (
         <p role="status" className="notice-bar">Anúncio pausado para novas reservas. Reservas existentes continuam válidas.</p>
       ) : null}
+      <button className="back-link" onClick={() => navigate(searchURL({ ...initial, city: stay.city, start, end }))}>
+        <ArrowLeft size={16} aria-hidden="true" /> Estadias em {stay.city}
+      </button>
       <div className="detail-head">
         <div>
           <h1>{stay.name}</h1>
@@ -219,7 +167,7 @@ export default function Detail({ id, path, navigate }) {
               <span className="meta-rating">
                 <Star size={15} fill="currentColor" aria-hidden="true" />
                 {stay.rating.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-                <u>{stay.reviews} {stay.reviews === 1 ? 'avaliação' : 'avaliações'}</u>
+                <a href="#avaliacoes">{stay.reviews} {stay.reviews === 1 ? 'avaliação' : 'avaliações'}</a>
               </span>
             ) : (
               <span className="meta-new">Novo no Vemora</span>
@@ -239,50 +187,67 @@ export default function Detail({ id, path, navigate }) {
         </div>
       </div>
       {stay.photos.length > 1 && <Gallery stay={stay} />}
-      <div className="detail-columns">
+      <div className={'detail-columns ' + (stay.photos.length === 1 ? 'one-photo' : '')}>
         <article className="detail-body">
           {stay.photos.length === 1 && <Gallery stay={stay} />}
-          <div className="features">
-            {[
-              [stay.guests, 'hóspede'],
-              [stay.rooms, 'quarto'],
-              [stay.beds, 'cama'],
-              [stay.baths, 'banheiro'],
-            ].map(([n, label]) => (
-              <span key={label}>
-                {n} {label}
-                {n > 1 ? 's' : ''}
-              </span>
-            ))}
-          </div>
-          <hr />
-          <h2>O espaço</h2>
-          <p className="description">
-            {stay.description ||
-              'Um espaço confortável e funcional para viver bons dias em ' +
-                stay.city +
-                '. Ambientes claros, mobiliário prático e o essencial para uma estadia tranquila.'}
-          </p>
-          {!!stay.features.length && (
-            <>
-              <hr />
-              <h2>O que este lugar oferece</h2>
-              <div className="amenities">
-                {stay.features.map((x) => (
-                  <span key={x}>
-                    <Check size={17} /> {tr(x)}
-                  </span>
-                ))}
+          <Facts stay={stay} />
+          <SectionNav sections={sections} />
+          <section id="espaco">
+            <h2>O espaço</h2>
+            <p className="description">
+              {stay.description ||
+                'Um espaço confortável e funcional para viver bons dias em ' +
+                  stay.city +
+                  '. Ambientes claros, mobiliário prático e o essencial para uma estadia tranquila.'}
+            </p>
+            <Highlights stay={stay} />
+            {stay.canChat && !stay.mine && (
+              <div className="ask-host">
+                <div>
+                  <b>Ficou com alguma dúvida?</b>
+                  <span>Converse com o anfitrião antes de reservar.</span>
+                </div>
+                <button className="ghost-button" onClick={talk}>
+                  <MessageCircle size={17} aria-hidden="true" /> Falar com o anfitrião
+                </button>
               </div>
-            </>
+            )}
+          </section>
+          {!!stay.features.length && (
+            <section id="comodidades">
+              <h2>O que este lugar oferece</h2>
+              <Amenities stay={stay} all={amenities} />
+            </section>
           )}
-          <hr />
-          <h2>A região</h2>
-          <p>
-            {stay.area} · {stay.city}. A localização no mapa é aproximada.
-          </p>
-          <hr />
-          <h2>Avaliações</h2>
+          {!stay.paused && (
+            <section id="datas">
+              <h2>{!price ? 'Escolha suas datas' : price.nights === 1 ? `Uma noite em ${stay.city}` : `${price.nights} noites em ${stay.city}`}</h2>
+              <p className="section-lead">
+                {price ? formatDate(start) + ' a ' + formatDate(end) : 'O valor de cada noite aparece no próprio dia.'}
+              </p>
+              <BookingCalendar
+                inline
+                key={start + end}
+                stay={stay}
+                start={start}
+                end={end}
+                onChange={(a, b) => {
+                  setStart(a);
+                  setEnd(b);
+                }}
+              />
+            </section>
+          )}
+          <section id="local">
+            <h2>Onde você vai ficar</h2>
+            <p className="section-lead">
+              {stay.area}, {stay.city}
+            </p>
+            <Location stay={stay} />
+            <p className="map-hint">O círculo mostra a área aproximada, para proteger o endereço do anfitrião.</p>
+          </section>
+          <section id="avaliacoes">
+            <h2>Avaliações</h2>
           {stay.reviews ? (
             <div className="review-summary">
               <b>
@@ -299,13 +264,11 @@ export default function Detail({ id, path, navigate }) {
           ) : (
             <p>Ainda sem avaliações. Só quem conclui a estadia pelo Vemora Host pode avaliar.</p>
           )}
-          <hr />
-          <h2>Regras da casa</h2>
-          <div className="rules">
-            <span>Check-in a partir das 15h</span>
-            <span>Check-out até as 10h</span>
-            <span>Sem festas ou eventos</span>
-          </div>
+          </section>
+          <section id="saber">
+            <h2>Antes de reservar</h2>
+            <GoodToKnow />
+          </section>
         </article>
         <aside ref={book} className="booking" id="estadia">
           <div className="booking-price">
@@ -338,31 +301,27 @@ export default function Detail({ id, path, navigate }) {
           <button className="black-button booking-button" onClick={proceed}>
             {cta}
           </button>
-          {valid && !saved && (
-            <button className="plain" onClick={simulate}>
-              {simulated ? 'Ver simulação salva' : 'Salvar simulação'}
-            </button>
-          )}
           {error && panel !== 'review' && <p role="alert">{error}</p>}
-          {stay.canChat && !stay.mine && (
-            <button
-              className="ghost-button wide chat-host"
-              onClick={() => {
-                const chat = '/viajante?aba=mensagens&imovel=' + stay.id;
-                navigate(user ? chat : loginFor(chat));
-              }}
-            >
-              <MessageCircle size={17} aria-hidden="true" /> Falar com o anfitrião
-            </button>
-          )}
-          <small>
-            {stay.demo
-              ? 'Anúncio de exemplo. A reserva só vale neste sistema.'
-              : 'Confirme para garantir as datas na Vemora Host.'}{' '}
-            Pagamento separado da confirmação.
-          </small>
+          {!stay.paused && <Assurances />}
+          {stay.demo && <small>Anúncio de exemplo. A reserva só vale neste sistema.</small>}
         </aside>
       </div>
+      {Card && others.length > 0 && (
+        <section className="more-stays">
+          <h2>{sameCity ? 'Mais estadias em ' + stay.city : 'Outras estadias para comparar'}</h2>
+          <div className="cards-grid">
+            {others.map((s) => (
+              <Card
+                key={s.id}
+                stay={s}
+                navigate={navigate}
+                query={searchURL({ features: [], start, end, guests }).slice(7)}
+                price={quote(s, start, end)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
       <div className="mobile-book">
         <div>
           <b>{money(price?.total ?? stay.price)}</b> <Approx value={price?.total ?? stay.price} />

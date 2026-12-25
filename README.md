@@ -165,3 +165,7 @@ Preços, reservas e cobranças são sempre em reais. Para quem é de fora, o sit
 
 - `exchange.js` busca a cotação de referência em api.frankfurter.dev a cada 12 horas e guarda a última no banco. Cotação com mais de 7 dias não é exibida.
 - A moeda inicial segue a região do navegador; o visitante troca no rodapé.
+
+## Página do imóvel
+
+`src/EnhancedDetail.jsx` cuida das datas, do preço e da reserva; `src/DetailParts.jsx` traz galeria, atalhos, destaques, comodidades, mapa e regras. Os destaques saem só do que o anúncio declara. O mapa mostra uma área, nunca o endereço exato.
