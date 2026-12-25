@@ -12,7 +12,7 @@ import { rateLimit } from 'express-rate-limit';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { digest, hashPassword, matchesPassword, validOrigin } from './security.js';
-import { migrateMfa, mfaKey, consumeMfaFactor } from './mfa-storage.js';
+import { migrateMfa, mfaKey, payoutKey, consumeMfaFactor } from './mfa-storage.js';
 import { migrateAccountTokens, issueAccountToken, consumeAccountToken } from './account-tokens.js';
 import { accountMailConfig, sendAccountMail } from './account-mail.js';
 import { installAccount } from './account.js';
@@ -175,7 +175,15 @@ export function createApi(file, gateway = null, options = {}) {
   });
   const api = express.Router();
   api.get('/calendar/:token.ics', (req, res) => automations.serve(req, res));
-  const billing = finance({ db, transaction, fail, gateway });
+  const billing = finance({
+    db,
+    transaction,
+    fail,
+    gateway,
+    holdHours: limits.hold,
+    payoutSecret: payoutKey(env),
+    reauth: (req) => requireMfa(req, req.account.id, Date.now()),
+  });
   if(gateway?.webhook)api.post(gateway.webhook, express.json({ limit: '1mb' }), billing.webhook);
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -693,6 +701,7 @@ export function createApi(file, gateway = null, options = {}) {
           .run(req.params.id, req.account.id, todayISO()).changes
       )
         fail('Esta reserva não pode ser cancelada.', 409);
+      billing.closeOpen(req.params.id, req.account.id, 'Reserva cancelada pelo viajante');
       record(db, req.account.id, 'Cancelamento pelo hóspede', req.params.id.slice(0, 8));
     });
     res.json({ ok: true });
@@ -712,28 +721,12 @@ export function createApi(file, gateway = null, options = {}) {
       ...(code < 500 && err.extra ? err.extra : {}),
     });
   });
-  // Optional: release unpaid site reservations after NOSTAY_HOLD_HOURS so nobody can hold a calendar for free.
-  function expireHolds() {
-    if (!limits.hold) return;
-    transaction(() => {
-      const rows = db
-        .prepare(
-          `SELECT id FROM bookings b WHERE user IS NOT NULL AND cancelled=0 AND arrival IS NULL AND created IS NOT NULL AND created<?
-           AND NOT EXISTS (SELECT 1 FROM movements m WHERE m.booking=b.id AND m.state<>'void')`,
-        )
-        .all(Date.now() - limits.hold * 3600000);
-      for (const { id } of rows) {
-        db.prepare('UPDATE bookings SET cancelled=1 WHERE id=?').run(id);
-        record(db, null, 'Reserva expirada sem pagamento', 'Reserva ' + id.slice(0, 8));
-      }
-    });
-  }
   return {
     api,
     payHosts: billing.payHosts,
     updateExchange: exchange.refresh,
     run: async () => {
-      expireHolds();
+      billing.expire();
       await automations.run();
     },
     close: () => db.close(),

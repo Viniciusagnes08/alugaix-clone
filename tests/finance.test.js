@@ -10,7 +10,7 @@ import express from 'express';
 import { createApi } from '../api.js';
 import { todayISO, addDays } from '../src/rules.js';
 import { provider, asaasState } from '../asaas.js';
-import { entries, previewStatement } from '../src/billing.js';
+import { entries } from '../src/billing.js';
 const today = todayISO();
 async function setup(t, gateway = null, demo = true) {
   const folder = mkdtempSync(join(tmpdir(), 'nostay-fin-')),
@@ -257,28 +257,4 @@ test('adaptador com rede simulada, cartão hospedado, baixa e transferência Pix
   mock.remote().status = 'DONE';
   await admin({ action: 'sync', id: (await full()).moves[0].id });
   assert.equal((await full()).paidOut, row.share);
-});
-test('prévia de extrato confere valor líquido, sinal, data, ID e referências repetidas', () => {
-  const lines = [
-    { id: 'a1', signed: 4210, side: 'settled', remote: 'abc' },
-    { id: 'b1', signed: -100, side: 'settled' },
-  ];
-  const rows = previewStatement(
-    [
-      '"data";"referencia";"valor";"id"',
-      today + ';Banco-1;42,10;abc',
-      today + ';Banco-2;42,10;a1',
-      today + ';Banco-1;-1;b1',
-      today + ';Banco-3;1;b1',
-      '2026-02-30;Banco-4;-1;b1',
-      today + ';Banco-5;-1.00;b1',
-    ].join('\n'),
-    lines,
-  );
-  assert.deepEqual(
-    rows.map((r) => r.ok),
-    [true, false, false, false, false, true],
-  );
-  assert.equal(rows[0].id, 'a1');
-  assert.throws(() => previewStatement('outras;colunas', lines));
 });

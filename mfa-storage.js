@@ -1,9 +1,14 @@
 import { verifyTotp } from './totp.js';
-import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { randomBytes, createCipheriv, createDecipheriv, hkdfSync } from 'node:crypto';
 import { digest } from './security.js';
 export function mfaKey(env = process.env) {
   const key = env.NOSTAY_MFA_KEY;
   return typeof key === 'string' && /^[a-fA-F0-9]{64}$/.test(key) ? Buffer.from(key,'hex') : null;
+}
+// Hosts' Pix keys are stored encrypted with a key of their own, derived from the server secret.
+export function payoutKey(env = process.env) {
+  const key = mfaKey(env);
+  return key && Buffer.from(hkdfSync('sha256', key, '', 'vemora host payout keys', 32));
 }
 export function sealSecret(key, secret, user) {
   const iv = randomBytes(12);

@@ -1,4 +1,3 @@
-import { validDate, todayISO } from './rules.js';
 export const states = {
   creating: 'Em criação',
   pending: 'Aguardando pagamento',
@@ -13,7 +12,7 @@ export const methods = { PIX: 'Pix', CREDIT_CARD: 'Cartão', CASH: 'Dinheiro', B
 export const environments = {
   demo: 'Simulação',
   manual: 'Registro manual',
-  internal: 'Pix Vemora Host',
+  internal: 'Pagamento Vemora Host',
   live: 'Provedor externo',
   sandbox: 'Provedor externo · testes',
   offline: 'Somente lançamentos manuais',
@@ -113,46 +112,5 @@ export function entries(moves) {
         reference: m.returnRef,
       });
     return rows;
-  });
-}
-export function previewStatement(body, lines) {
-  const [head, ...rows] = body.trim().split(/\r?\n/);
-  if (
-    head.replaceAll('"', '').toLowerCase() !== 'data;referencia;valor;id' ||
-    !rows.length ||
-    rows.length > 500
-  )
-    throw Error('Confira o cabeçalho e envie entre 1 e 500 linhas.');
-  const used = new Set();
-  return rows.map((row) => {
-    const [date, ref, amount, id, ...extra] = row
-      .split(';')
-      .map((s) => s.trim().replace(/^"(.*)"$/, '$1'));
-    const value = /^-?\d+([.,]\d{1,2})?$/.test(amount)
-      ? Math.round(Number(amount.replace(',', '.')) * 100)
-      : NaN;
-    const possible = lines.filter(
-      (m) =>
-        [m.id, m.remote, m.referenceId].filter(Boolean).includes(id) &&
-        !m.reference &&
-        m.signed === value,
-    );
-    const match = possible[0];
-    const key = match && match.id + match.side;
-    const ok =
-      possible.length === 1 &&
-      !extra.length &&
-      validDate(date) &&
-      date <= todayISO() &&
-      ref?.length >= 2 &&
-      ref.length <= 120 &&
-      !used.has('ref' + ref) &&
-      !used.has(key) &&
-      !lines.some((m) => m.reference === ref);
-    if (ok) {
-      used.add('ref' + ref);
-      used.add(key);
-    }
-    return { date, ref, cents: value, id: match?.id || id, side: match?.side, ok };
   });
 }

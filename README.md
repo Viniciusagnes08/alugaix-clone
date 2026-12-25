@@ -35,7 +35,7 @@ O servidor Node atende a interface e a API na mesma origem. A pasta `dist` sozin
 | E-mail confirmado | Quando o envio de e-mail está ativo, é exigido para reservar e anunciar. | `NOSTAY_SEND`, `RESEND_API_KEY`, `NOSTAY_FROM`, `NOSTAY_PUBLIC_URL` |
 | Noites por reserva | Reservas pelo site vão até 90 noites. Estadias maiores são criadas pela equipe. | `NOSTAY_MAX_NIGHTS` (1 a 730) |
 | Reservas sem pagamento | Cada conta mantém até 3 reservas futuras sem pagamento confirmado. | `NOSTAY_MAX_OPEN_BOOKINGS` |
-| Prazo para pagar | Desligado por padrão. Com valor, cancela reservas do site sem nenhuma cobrança após o prazo. Use com o Pix ativo. | `NOSTAY_HOLD_HOURS` (ex.: 24) |
+| Prazo para pagar | Definido pelo master em **Financeiro → Configuração**. Cancela reservas novas sem pagamento após o prazo, menos as que já informaram o pagamento. A variável só vale enquanto o painel não tiver um prazo salvo. | `NOSTAY_HOLD_HOURS` (ex.: 24) |
 | Login | Limite por IP (30 em 10 min) e por conta (8 falhas em 15 min). Atrás de proxy, informe quantos saltos confiar. | `TRUST_PROXY=1` ou `NOSTAY_ONE_PROXY=1` |
 | Duas etapas | Ativada pelo titular em Minha conta. Vale para senha, convite e Google. O segredo fica cifrado com AES-256-GCM. | `NOSTAY_MFA_KEY` (64 caracteres hexadecimais) |
 
@@ -75,9 +75,12 @@ Os valores contratados são atribuídos integralmente à data prevista de entrad
 
 ## Financeiro
 
-- **Comissão**: 10% sobre o valor líquido (depois das taxas) para novas reservas, ajustável pelo master em **Financeiro → Condições**, também por imóvel. Reservas existentes guardam as condições da época.
-- **Pix da plataforma**: desligado até o master informar chave, nome do recebedor e cidade em **Financeiro → Condições**. O viajante recebe QR Code e Pix Copia e Cola com identificador próprio e avisa em **Já fiz o Pix**. A equipe confere o crédito no extrato, informa o EndToEndId e dá a baixa. Ninguém confirma o pagamento da própria reserva.
-- **Repasses**: liberados após a saída e a liquidação integral, descontadas taxas e comissão. O anfitrião cadastra a chave Pix em **Ganhos**; o master confere a titularidade. Sem integração bancária, a transferência é feita fora do sistema e registrada com o comprovante.
+- **Comissão**: 10% sobre o valor líquido (depois das taxas) para novas reservas, ajustável pelo master em **Financeiro → Configuração**, também por imóvel. Reservas existentes guardam as condições da época.
+- **Pagamento próprio**: sem gateway. O master ativa em **Financeiro → Configuração** com a chave Pix (e, se quiser, os dados para transferência internacional por SWIFT). Com a verificação em duas etapas ligada, o sistema pede o código de novo.
+- **Página de pagamento** (`/pagar/<reserva>`): o viajante escolhe total ou sinal, paga por QR Code ou Pix Copia e Cola com código próprio e avisa em **Já paguei**. Depois da baixa, o recibo fica em `/recibo/<pagamento>`.
+- **Extrato** (`src/statement.js`): o OFX ou CSV do banco é lido no navegador. Linhas com o código da cobrança vêm marcadas; as que só combinam por nome ou valor precisam de conferência. Só as linhas confirmadas vão ao servidor, e cada crédito vale uma única vez.
+- **Quem confere**: ninguém confirma o pagamento da própria viagem. Entre administradores, só o master confirma reservas de imóveis dele, porque é o dono da conta que recebe.
+- **Repasses**: liberados após a saída e a liquidação integral, descontadas taxas e comissão. O anfitrião cadastra a chave Pix em **Ganhos** (guardada cifrada, com chave derivada de `NOSTAY_MFA_KEY`); o master confere a titularidade. Em **Financeiro → Repasses**, o painel mostra o QR Code com o valor exato para pagar no aplicativo do banco e registra o comprovante.
 - **Avisos de pagamento**: aparecem na tela sem recarregar e ficam salvos na conta do viajante, do anfitrião e do financeiro.
 - **Conciliação e relatórios**: importação de extrato CSV, vínculo manual de referências e exportação em CSV.
 - O adaptador do Asaas (`asaas.js`) continua no código para uma integração futura, mas não é usado por padrão.

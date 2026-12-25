@@ -21,10 +21,10 @@ const formats={
   CPF:/^\d{11}$/,CNPJ:/^\d{14}$/,EMAIL:/^[^\s@]+@[^\s@]+\.[^\s@]+$/,
   EVP:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i,PHONE:/^\+55\d{10,11}$/
 };
-export function payouts({db,gateway,check,transaction,contract,rows,sync,insert,dispatch}){
-  const secret=gateway?.payoutKey;
+export function payouts({db,gateway,secret:own,check,transaction,contract,rows,sync,insert,dispatch}){
+  const secret=gateway?.payoutKey||own;
   const available=secret?.length===32;
-  const enabled=!!(available&&gateway.transfers&&gateway.automatic);
+  const enabled=!!(available&&gateway?.transfers&&gateway.automatic);
   function encode(key,version){
     const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',secret,iv);
     cipher.setAAD(Buffer.from(version));
@@ -36,6 +36,15 @@ export function payouts({db,gateway,check,transaction,contract,rows,sync,insert,
     decipher.setAAD(Buffer.from(row.version));
     decipher.setAuthTag(bytes.subarray(-16));
     return Buffer.concat([decipher.update(bytes.subarray(12,-16)),decipher.final()]).toString('utf8');
+  }
+  // A changed server key makes old records unreadable; the host then registers the Pix key again.
+  function readable(row){
+    try{return decode(row)}catch{return ''}
+  }
+  function destination(owner){
+    const row=available&&db.prepare('SELECT p.*,u.name FROM payout_profiles p JOIN users u ON u.id=p.owner WHERE p.owner=? AND p.approvedBy IS NOT NULL AND u.disabled=0').get(owner);
+    const key=row&&readable(row);
+    return key?{key,type:row.type,name:row.name}:null;
   }
   function edit(user,b){
     const uid=user.id,now=new Date().toISOString();
@@ -51,7 +60,7 @@ export function payouts({db,gateway,check,transaction,contract,rows,sync,insert,
       check(user.master&&user.admin,'Somente o administrador master pode validar chaves.',403);
       const row=db.prepare('SELECT * FROM payout_profiles WHERE version=?').get(String(b.version));
       check(row&&typeof b.approve==='boolean','Chave desatualizada. Recarregue os dados.');
-      if(b.approve)check(available&&decode(row)&&b.checked===true,'Confirme a titularidade da chave.');
+      if(b.approve)check(available&&readable(row)&&b.checked===true,'Confirme a titularidade da chave.');
       db.prepare('UPDATE payout_profiles SET approvedBy=?,updated=? WHERE version=?').run(b.approve?uid:null,now,row.version);
       record(db,uid,b.approve?'Chave Pix aprovada':'Chave Pix suspensa','Anfitrião #'+row.owner,row.version);
     }
@@ -61,7 +70,7 @@ export function payouts({db,gateway,check,transaction,contract,rows,sync,insert,
     const destinations=admin&&user.master&&available?
       db.prepare('SELECT p.*,u.name FROM payout_profiles p JOIN users u ON u.id=p.owner ORDER BY p.updated DESC').all()
         .map(row=>({name:row.name,owner:row.owner,type:row.type,version:row.version,approved:!!row.approvedBy,
-          key:row.approvedBy?'••••'+row.suffix:decode(row)})):undefined;
+          key:row.approvedBy?'••••'+row.suffix:readable(row)||'Ilegível. Peça um novo cadastro.'})):undefined;
     return {profile,destinations,available,enabled};
   }
   function eligible(id){
@@ -111,5 +120,5 @@ export function payouts({db,gateway,check,transaction,contract,rows,sync,insert,
     if(enabled&&m.mode===gateway.mode&&m.kind==='charge')
       db.prepare('INSERT OR IGNORE INTO payout_opt_in VALUES(?,?)').run(m.booking,m.mode);
   }
-  return {run,edit,view,enroll};
+  return {run,edit,view,enroll,destination};
 }

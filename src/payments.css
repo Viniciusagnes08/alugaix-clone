@@ -266,3 +266,43 @@
 .pay-sheet .pay label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px}
 .pay-sheet .pay .pixarea img{width:100%;max-width:280px;height:auto}
 .pay-sheet .pay .payitem small,.desk-pay .box button{overflow-wrap:anywhere}
+
+/* Own payments desk */
+.ops .pay-status { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 24px; align-items: center; border-left: 4px solid #efb970; }
+.ops .pay-status.on { border-left-color: #2c7a57; }
+.pay-status ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pay-status li { display: flex; align-items: center; gap: 8px; color: #5f6880; }
+.pay-status li svg { color: #c08a3a; flex: none; }
+.pay-status .done { color: #18233a; }
+.pay-status .done svg { color: #2c7a57; }
+.ops .desk-pay .box h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 6px; }
+.ops .desk-pay .box > p { max-width: 74ch; line-height: 1.5; }
+.pay-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 16px; max-width: 760px; }
+.pay-form label { display: grid; gap: 6px; font-weight: 600; min-width: 0; }
+.pay-form :is(input, select):not([type='checkbox']) { font-weight: 400; font-size: 15px; width: 100%; }
+.pay-form :is(.wide, .controls, [role='alert']) { grid-column: 1 / -1; }
+.pay-form .check { display: flex; align-items: center; gap: 10px; font-weight: 500; }
+.ops .pay-drop { display: grid; justify-items: center; gap: 8px; padding: 30px 20px; margin-top: 14px; border: 2px dashed #ccd3e0; border-radius: 14px; background: #f6f8fc; cursor: pointer; text-align: center; }
+.pay-drop:hover, .pay-drop:focus-within { border-color: #2546b8; background: #eaeffb; }
+.pay-drop svg { color: #2546b8; }
+.ops .desk-pay .pay-drop input[type='file'] { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; padding: 0; }
+.pay-result { background: #e6f3ec; color: #1d5a3f; border-radius: 12px; padding: 14px 16px; margin-top: 14px; }
+.pay-result p { margin: 8px 0 0; color: #914411; }
+.ops .desk-pay .pay-count { margin: 18px 0 10px; }
+.pay-lines { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 8px; }
+.pay-lines li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) auto; gap: 8px 18px; align-items: center; border: 1px solid #e1e6ef; border-radius: 12px; padding: 12px 16px; overflow-wrap: anywhere; }
+.pay-lines li.bad { background: #fff6e8; border-color: #eedac0; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) auto auto; }
+.pay-lines label { display: flex; align-items: center; gap: 12px; cursor: pointer; min-width: 0; }
+.pay-lines :is(b, small) { display: block; }
+.pay-lines small { color: #5f6880; }
+.pay-lines input { width: 18px; height: 18px; flex: none; accent-color: #182f60; }
+.pay-out { justify-items: center; text-align: center; }
+.ops.editbox .pay-out { padding-top: 0; }
+.pay-out img { width: 220px; height: 220px; image-rendering: pixelated; border: 1px solid #e1e6ef; border-radius: 12px; }
+.pay-out strong { font-size: 28px; }
+.pay-out label { width: 100%; text-align: left; }
+.pay-out .primary { width: 100%; }
+@media (max-width: 740px) {
+  .ops .pay-status, .pay-form { grid-template-columns: minmax(0, 1fr); }
+  .pay-lines li, .pay-lines li.bad { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+}

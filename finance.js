@@ -28,7 +28,7 @@ export function migrateFinance(db) {
  CREATE TRIGGER IF NOT EXISTS move_terms AFTER UPDATE OF stayId ON bookings WHEN NEW.stayId<>OLD.stayId AND NEW.user IS NOT NULL BEGIN
  INSERT OR REPLACE INTO contracts SELECT NEW.id,owner,deposit,commission,demo FROM current_terms WHERE id=NEW.stayId; END;`);
 }
-export function finance({ db, transaction, fail, gateway }) {
+export function finance({ db, transaction, fail, gateway, payoutSecret, reauth = () => {}, holdHours = 0 }) {
   const find = (id) =>
     typeof id === 'string' && db.prepare('SELECT * FROM movements WHERE id=?').get(id);
   const rows = (id) => db.prepare('SELECT * FROM movements WHERE booking=? ORDER BY rowid DESC').all(id);
@@ -55,7 +55,16 @@ export function finance({ db, transaction, fail, gateway }) {
   const requireProvider = (m) =>
     check(gateway && gateway.mode === m.mode, 'O ambiente do provedor mudou. Confira a configuração.');
   const pix=internalPix({db,check,log,save});
-  const mode=()=>gateway?.mode||(pix.receiver()?'internal':'offline');
+  const mode=()=>gateway?.mode||(pix.ways().length?'internal':'offline');
+  // Hours to pay and the moment that rule started: the panel setting wins over the environment.
+  const hold=()=>{const s=pix.settings();return s.since?s:{hold:holdHours,since:0}};
+  const ticking=()=>{const s=hold();return s.since&&mode()!=='internal'?{hold:0,since:0}:s};
+  const deadline=(r,list)=>{
+    const {hold:h,since}=ticking();
+    if(!h||!r.created||r.created<since||r.cancelled||r.arrival)return null;
+    if(list.some(m=>m.state!=='void'&&!(m.mode==='internal'&&m.state==='pending'&&!m.pix?.reported)))return null;
+    return r.created+h*3600000;
+  };
   const environment = (r, list) => {
     const used = list.find((m) => m.state !== 'void')?.mode;
     if (used === 'sandbox' || used === 'demo') return used;
@@ -78,6 +87,7 @@ export function finance({ db, transaction, fail, gateway }) {
       refunded: summary.refunded,
       status: summary.status,
       cancelled: r.cancelled,
+      deadline: ['internal','demo'].includes(mode) ? deadline(r, all) : null,
     };
     if (isAdmin)
       return {
@@ -96,8 +106,9 @@ export function finance({ db, transaction, fail, gateway }) {
       ...common,
       moves: all
         .filter((m) => m.kind === 'charge')
-        .map(({ id, method, state, cents, mode, created, part, link, kind, pix }) => ({
+        .map(({ id, method, state, cents, mode, created, part, link, kind, pix, settled }) => ({
           pix,
+          settled,
           id,
           method,
           state,
@@ -180,7 +191,7 @@ export function finance({ db, transaction, fail, gateway }) {
     else check(r.user === user.id, 'A cobrança online deve ser aberta pelo hóspede da reserva.', 403);
     check(!manual || env !== 'sandbox', 'Não misture sandbox e registros manuais.');
     const mode = manual ? (r.demo ? 'demo' : 'manual') : env;
-    if(!manual&&mode==='internal')check(!payout&&b.method==='PIX','Pagamento disponível apenas por Pix.');
+    if(!manual&&mode==='internal')check(!payout&&pix.ways().includes(b.method),'Escolha uma forma de pagamento disponível.');
     else if (!manual && mode !== 'demo') requireProvider({ mode });
     check(!r.cancelled && !s.review, 'Reserva cancelada ou com pendência de conferência.');
     if (payout) {
@@ -216,7 +227,7 @@ export function finance({ db, transaction, fail, gateway }) {
       'O saldo mudou. Confira o valor antes de pagar.',
     );
     check(
-      Object.hasOwn(methods, b.method) && (manual || ['PIX', 'CREDIT_CARD'].includes(b.method)),
+      Object.hasOwn(methods, b.method) && (manual || mode === 'internal' || ['PIX', 'CREDIT_CARD'].includes(b.method)),
       'Forma de pagamento inválida.',
     );
     if (!manual && !['demo','internal'].includes(mode))
@@ -284,8 +295,9 @@ export function finance({ db, transaction, fail, gateway }) {
     if (payout || b.action === 'refund' || b.remote) admin(user);
     if (b.action === 'sync') return sync(m, user.id, b.remote);
     if (b.action === 'pix') {
-      check(m.method === 'PIX' && !payout && !r.cancelled && m.state === 'pending');
+      check((m.method === 'PIX' || m.mode === 'internal') && !payout && !r.cancelled && m.state === 'pending');
       if(m.mode==='internal')return pix.qr(m);
+      if(m.mode==='demo')return pix.sample();
       requireProvider(m);
       const { encodedImage, payload, expirationDate } = await gateway.pix(m);
       return { encodedImage, payload, expirationDate };
@@ -386,6 +398,71 @@ export function finance({ db, transaction, fail, gateway }) {
       log(user.id, 'Conciliação', m, ref);
     }
   }
+  // Each line stands alone: one refusal does not undo the credits already recognized.
+  function statement(b, user) {
+    admin(user);
+    check(Array.isArray(b.lines) && b.lines.length > 0 && b.lines.length <= 500, 'Selecione até 500 linhas.');
+    const failed = [];
+    for (const line of b.lines) {
+      const ref = String(line?.ref || '').trim();
+      try {
+        transaction(() => {
+          check(ref.length >= 2 && ref.length <= 120, 'Linha sem referência.');
+          if (line.type === 'entry') return match({ lines: [line] }, user);
+          if (line.type === 'payout')
+            return start({ action: 'recordPayout', booking: line.id, cents: -line.cents, owner: line.owner, method: 'BANK', reference: ref, date: line.date, fee: 0 }, user);
+          const m = find(line.id),
+            r = m && contract(m.booking);
+          check(line.type === 'charge' && m?.mode === 'internal' && !r.cancelled, 'Cobrança indisponível.');
+          pix.reviewer(user, r);
+          check(
+            line.cents === m.cents || (m.method === 'BANK' && Number.isSafeInteger(line.cents) && line.cents > 0 && line.cents <= m.cents * 2),
+            'O valor do extrato deve corresponder à cobrança.',
+          );
+          pix.credit(m, user, { ref, date: line.date, cents: line.cents }, 'Conferido pelo extrato importado · ' + pix.order(m.id).txid);
+          match({ lines: [{ id: m.id, side: 'settled', ref, date: line.date, cents: line.cents }] }, user);
+        });
+      } catch (e) {
+        if (!e.status) throw e;
+        failed.push({ ref, error: e.message });
+      }
+    }
+    return { done: b.lines.length - failed.length, failed };
+  }
+  // Pix code to pay the host from the platform's bank app. Nothing is sent from here.
+  async function payoutQr(b, user) {
+    admin(user);
+    const r = contract(b.booking);
+    check(r && !r.demo, 'Reserva não encontrada.', 404);
+    const s = summarize(r, rows(r.id), todayISO());
+    check(s.ready && !s.review, 'Repasse indisponível ou valor alterado.');
+    const to = auto.destination(r.owner);
+    check(to, 'O anfitrião ainda não tem uma chave Pix aprovada.');
+    return { ...(await pix.payoutQr(r, s.share, to)), cents: s.share, to };
+  }
+  // Closes charges nobody paid, so a cancelled booking does not wait for a check.
+  function closeOpen(booking, actor, detail) {
+    for (const m of rows(booking))
+      if (m.mode === 'internal' && m.kind === 'charge' && m.state === 'pending' && !pix.order(m.id)?.reported)
+        save(m, { state: 'void' }, actor, detail);
+  }
+  function expire(now = Date.now()) {
+    const { hold: h, since } = ticking();
+    if (!h) return;
+    const list = db
+      .prepare(
+        `SELECT id FROM bookings b WHERE user IS NOT NULL AND cancelled=0 AND arrival IS NULL AND created>=? AND created<?
+         AND NOT EXISTS (SELECT 1 FROM movements m LEFT JOIN pix_orders o ON o.movement=m.id WHERE m.booking=b.id AND m.state<>'void'
+           AND NOT (m.mode='internal' AND m.state='pending' AND o.reported IS NULL AND m.created<?))`,
+      )
+      .all(since, now - h * 3600000, new Date(now - 3600000).toISOString());
+    for (const { id } of list)
+      transaction(() => {
+        closeOpen(id, null, 'Prazo para pagamento encerrado');
+        db.prepare('UPDATE bookings SET cancelled=1 WHERE id=?').run(id);
+        record(db, null, 'Reserva expirada sem pagamento', 'Reserva ' + id.slice(0, 8));
+      });
+  }
   function unmatch(b, user) {
     admin(user);
     const m = find(b.id),
@@ -416,10 +493,12 @@ export function finance({ db, transaction, fail, gateway }) {
       'Sinal ' + b.deposit / 100 + '% · Comissão ' + b.commission / 100 + '%',
     );
   }
-  const auto=payouts({db,gateway,check,transaction,contract,rows,sync,insert,dispatch});
+  const auto=payouts({db,gateway,secret:payoutSecret,check,transaction,contract,rows,sync,insert,dispatch});
   return {
     mode,
     payHosts:auto.run,
+    closeOpen,
+    expire,
     async webhook(req, res) {
       check(gateway && gateway.authentic(req.get(gateway.tokenHeader)), 'Token inválido.', 403);
       const obj = req.body.payment || req.body.transfer;
@@ -476,7 +555,11 @@ export function finance({ db, transaction, fail, gateway }) {
         owned,
         payouts:auto.view(u,all),
         mode:mode(),
+        ways:gateway?undefined:pix.ways(),
         receiver:all&&u.master&&!gateway?pix.receiver()||null:undefined,
+        wire:all&&u.master&&!gateway?pix.wire()||null:undefined,
+        hold:all&&u.master&&!gateway?hold().hold:undefined,
+        payable:all?db.prepare('SELECT owner FROM payout_profiles WHERE approvedBy IS NOT NULL').all().map(x=>x.owner):undefined,
         transfers: !!gateway?.transfers,
         defaultCommission: all&&u.master?db.prepare('SELECT commission FROM platform_terms WHERE id=1').get()?.commission??null:undefined,
         policies: all ? db.prepare('SELECT t.*, p.stay IS NOT NULL AS custom FROM current_terms t LEFT JOIN policies p ON p.stay=t.id').all() : undefined,
@@ -486,7 +569,12 @@ export function finance({ db, transaction, fail, gateway }) {
       const b = req.body,
         user = req.account;
       let result;
-      if(b.action==='configurePix'&&!gateway)transaction(()=>pix.setup(b,user));
+      // Whoever controls the receiving account controls the money: ask for the second factor again.
+      if(b.action==='configurePix'&&!gateway)transaction(()=>{reauth(req);pix.setup(b,user)});
+      else if(b.action==='configureWire'&&!gateway)transaction(()=>{reauth(req);pix.setupWire(b,user)});
+      else if(b.action==='configureHold'&&!gateway)transaction(()=>pix.setupHold(b,user));
+      else if(b.action==='statement')result=statement(b,user);
+      else if(b.action==='payoutQr')result=await payoutQr(b,user);
       else if(['destination','verifyDestination'].includes(b.action))transaction(()=>auto.edit(user,b));
       else if (b.action==='defaultCommission')transaction(()=>{
         check(user.master&&user.admin,'Apenas o administrador master pode alterar a comissão padrão.',403);

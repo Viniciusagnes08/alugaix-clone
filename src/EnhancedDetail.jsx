@@ -103,7 +103,7 @@ export default function Detail({ id, path, navigate, Card }) {
     try {
       const row = await request('bookings', { stayId: stay.id, start, end, guests, total: price.total });
       await refresh();
-      navigate('/viagens?nova=' + row.id);
+      navigate('/pagar/' + row.id + '?nova=1');
     } catch (e) {
       setError(e.message);
       await refresh();
@@ -399,8 +399,8 @@ export default function Detail({ id, path, navigate, Card }) {
           <Total stay={stay} price={price} />
           <p>
             {stay.demo ? 'Imóvel fictício. A confirmação bloqueia as datas apenas neste sistema. ' : ''}A
-            confirmação não debita nenhum valor. Quando disponível, pague por Pix na próxima etapa. A confirmação depende da conferência do extrato. Você pode
-            cancelar em Minhas viagens até o dia da entrada.
+            confirmação não debita nenhum valor. O pagamento fica para a próxima etapa. Você pode cancelar em Minhas viagens até
+            o dia da entrada.
           </p>
           {(error || !valid) && (
             <p role="alert">{error || 'Essas datas ficaram indisponíveis. Edite o período.'}</p>

@@ -7,7 +7,7 @@ import './payment-notices.css';
 function title(item){
   const method=methods[item.method]||'Pagamento';
   if(item.cancelled)return 'Reserva cancelada · conferir pagamento';
-  if(item.status==='reported')return 'Pix informado · confira o extrato';
+  if(item.status==='reported')return 'Pagamento informado · confira o extrato';
   if(item.status==='confirmed')return method+' aprovado · a liquidar';
   if(item.status==='paid')return method+(item.mode==='manual'?' · recebimento registrado':' · pagamento recebido');
   return {void:'Cobrança cancelada',refunded:'Pagamento estornado',refunding:'Estorno em andamento',review:'Pagamento em revisão'}[item.status];
@@ -51,7 +51,7 @@ export default function PaymentNotices({user,request}){
     <div><strong>{title(item)}</strong>
       <p>{money(item.cents/100)}{item.part==='deposit'?' de sinal':''} · {item.stay} · #{item.booking}</p>
       <small>{new Date(item.recorded.replace(' ','T')+'Z').toLocaleString('pt-BR',{dateStyle: 'medium',timeStyle:'short'})}</small>
-      <div><a href={url}>Ver {item.role==='admin'?'financeiro':item.role==='host'?'ganhos':'pagamentos'}</a>
+      <div><a href={url}>{item.role==='admin'?'Ver financeiro':item.role==='host'?'Ver ganhos':'Ver pagamentos'}</a>
       {items.length>1&&<button onClick={()=>check(item.id)}>Próximo aviso →</button>}</div>
       {error&&<small>Não foi possível marcar como lido.</small>}
     </div>

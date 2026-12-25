@@ -42,6 +42,8 @@ import './theme.css';
 const Trips = React.lazy(() => import('./Trips'));
 const Host = React.lazy(() => import('./Host'));
 const ListingEditor = React.lazy(() => import('./ListingEditor'));
+const Checkout = React.lazy(() => import('./Checkout'));
+const Receipt = React.lazy(() => import('./Checkout').then((m) => ({ default: m.Receipt })));
 const Admin = React.lazy(() => import('./Admin'));
 
 function usePath() {
@@ -535,7 +537,7 @@ function App() {
   const pathname = path.split('?')[0];
   useEffect(() => {
     const stay = list.find((s) => pathname === '/imovel/' + s.id);
-    document.title = (stay?.name || titles[pathname] || (pathname.startsWith('/anunciar/editar/') && 'Editar anúncio') || 'Estadias') + ' · Vemora Host';
+    document.title = (stay?.name || titles[pathname] || (pathname.startsWith('/anunciar/editar/') && 'Editar anúncio') || (pathname.startsWith('/pagar/') && 'Pagamento') || (pathname.startsWith('/recibo/') && 'Recibo') || 'Estadias') + ' · Vemora Host';
   }, [pathname]);
   if (pathname === '/admin')
     return (
@@ -543,7 +545,7 @@ function App() {
         <Admin path={path} navigate={navigate} />
       </React.Suspense>
     );
-  const working = /^\/(anfitriao|anunciar)(\/|$)/.test(pathname);
+  const working = /^\/(anfitriao|anunciar|pagar|recibo)(\/|$)/.test(pathname);
   let page;
   if (pathname === '/') page = <Home navigate={navigate} />;
   else if (pathname === '/buscar')
@@ -561,6 +563,8 @@ function App() {
     );
   else if (pathname === '/anunciar/novo' || pathname.startsWith('/anunciar/editar/'))
     page = <ListingEditor key={path} path={path} navigate={navigate} />;
+  else if (pathname.startsWith('/pagar/')) page = <Checkout key={pathname} path={path} navigate={navigate} />;
+  else if (pathname.startsWith('/recibo/')) page = <Receipt key={pathname} path={path} navigate={navigate} />;
   else if (pathname === '/viajante' || (user && ['/viagens', '/estadia', '/favoritos'].includes(pathname)))
     page = user ? (
       <Trips

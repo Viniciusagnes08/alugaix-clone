@@ -3,82 +3,21 @@ import {VerifyDestinations} from './Destination';
 import { useAdmin } from './Admin';
 import { Export } from './Insights';
 import { useFinance, cash, cents, Payment } from './Payments';
-import { entries, environments, methods, label, previewStatement } from './billing';
+import { entries, environments, methods, label } from './billing';
+import { PaySetup, PayoutQueue, ReportedQueue, StatementImport } from './PayDesk';
 import { br } from './reports';
 import { todayISO } from './rules';
 import { request, Modal } from './Store';
 import { Search, ArrowRight, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 const decimal = (c) => (c / 100).toFixed(2).replace('.', ',');
-const categories = ['Cobranças', 'Repasses', 'Conciliação', 'Condições'];
+const categories = ['Cobranças', 'Repasses', 'Extrato', 'Configuração'];
 function Reconcile({ lines, save }) {
-  const [preview, setPreview] = useState([]),
-    [problem, error] = useState(''),
+  const [problem, error] = useState(''),
     [picked, pick] = useState(null);
   const [state, filter] = useState('pending');
-  async function read(e) {
-    const file = e.target.files[0];
-    e.target.value = '';
-    if (!file) return;
-    setPreview([]);
-    error('');
-    try {
-      if (file.size > 500000) throw Error('Use um arquivo de até 500 KB.');
-      setPreview(previewStatement(await file.text(), lines));
-    } catch (e) {
-      error(e.message);
-    }
-  }
-  const valid = preview.filter((r) => r.ok);
   const visible = lines.filter((l) => state === 'all' || (state === 'done') === !!l.reference);
   return (
     <>
-      <section className="box">
-        <header>
-          <h2>Conferir extrato</h2>
-          <Export name="modelo-extrato" rows={[['data', 'referencia', 'valor', 'id']]} />
-        </header>
-        <p className="method">
-          Use CSV com ponto e vírgula, até 500 linhas. Informe a data AAAA-MM-DD, a referência única do
-          banco, o valor líquido com sinal e o ID do lançamento ou do provedor. Estornos e repasses
-          entram negativos. Confira o período e o imóvel selecionados.
-        </p>
-        <input type="file" accept=".csv,text/csv" aria-label="Importar extrato" onChange={read} />
-        {problem && <p role="alert">{problem}</p>}
-        {preview.length > 0 && (
-          <>
-            <p>
-              {valid.length} correspondências · {preview.length - valid.length} linhas divergentes ou
-              repetidas
-            </p>
-            <div className="scroll">
-              <table>
-                <tbody>
-                  {preview.map((v, i) => (
-                    <tr key={i}>
-                      <td>{v.date}</td>
-                      <td>{v.ref}</td>
-                      <td>{Number.isFinite(v.cents) ? cash(v.cents) : 'Inválido'}</td>
-                      <td>{v.ok ? 'Confere' : 'Revisar'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="controls">
-              <button onClick={() => setPreview([])}>Descartar</button>
-              <button
-                className="primary"
-                disabled={!valid.length}
-                onClick={async () => {
-                  if (await save({ action: 'match', lines: valid })) setPreview([]);
-                }}
-              >
-                Conciliar {valid.length} linhas
-              </button>
-            </div>
-          </>
-        )}
-      </section>
       <section className="box">
         <header>
           <h2>Movimentações</h2>
@@ -354,6 +293,11 @@ export function CashDesk() {
   function show(a) {
     select(a.id);
   }
+  function openAccount(booking) {
+    setScope('reais');
+    setProperty('');
+    select(booking);
+  }
   return (
     <div className="desk-pay">
       <section className="paynav">
@@ -379,30 +323,11 @@ export function CashDesk() {
               : environments[data.mode]}
         </span>
       </section>
-      {tab==='Condições'&&data.receiver!==undefined&&<section className="box">
-        <h2>Pix do Vemora Host · {data.receiver?'Ativo':'Não configurado'}</h2>
-        <p>Use a chave da conta que receberá as reservas. O código Pix mostra essa chave ao pagador. Prefira uma chave aleatória.</p>
-        <form className="controls" key={data.receiver?.pixKey||'new'} onSubmit={e=>{
-          e.preventDefault();
-          const f=new FormData(e.currentTarget);
-          save({action:'configurePix',...Object.fromEntries(f),checked:f.has('checked')});
-        }}>
-          <label>Chave Pix <input name="pixKey" required maxLength={77} placeholder="Aleatória, CNPJ ou e-mail" defaultValue={data.receiver?.pixKey}/></label>
-          <label>Nome do recebedor <input name="name" required maxLength={25} defaultValue={data.receiver?.name}/></label>
-          <label>Cidade <input name="city" required maxLength={15} defaultValue={data.receiver?.city}/></label>
-          <label><input name="checked" type="checkbox" required/> Conferi os dados e a titularidade da chave</label>
-          <button>Salvar e ativar Pix</button>
-          {data.receiver&&<button type="button" onClick={()=>save({action:'configurePix',disable:true})}>Desativar</button>}
-        </form>
-        {warning&&<p role="alert">{warning}</p>}
-      </section>}
-      {tab==='Cobranças'&&data.accounts.some(a=>a.moves.some(m=>m.state==='pending'&&m.pix?.reported))&&
-        <section className="box"><h2>Pix aguardando conferência</h2>
-          {data.accounts.flatMap(a=>a.moves.filter(m=>m.state==='pending'&&m.pix?.reported).map(m=>
-            <button key={m.id} className="primary" onClick={()=>{setScope('reais');setProperty('');show(a)}}>
-              {users[a.user]?.name} · {cash(m.cents)} · {m.pix.txid} →</button>))}
-        </section>}
-      {tab==='Condições'&&data.defaultCommission!==undefined&&<section className="box">
+      {tab==='Configuração'&&data.receiver!==undefined&&<PaySetup data={data} reload={load} say={setNotice}/>}
+      {tab==='Cobranças'&&<ReportedQueue accounts={data.accounts} users={users} stays={stays} show={openAccount}/>}
+      {tab==='Repasses'&&<PayoutQueue accounts={data.accounts} payable={data.payable||[]} users={users} stays={stays} reload={load} say={setNotice}/>}
+      {tab==='Extrato'&&<StatementImport accounts={data.accounts} users={users} stays={stays} reload={load} show={openAccount}/>}
+      {tab==='Configuração'&&data.defaultCommission!==undefined&&<section className="box">
         <h2>Comissão padrão do Vemora Host</h2>
         <p>Aplica-se apenas a novas reservas dos imóveis sem condição própria. A base é o pagamento liquidado, descontadas as taxas do provedor.</p>
         <form key={String(data.defaultCommission)} className="controls" onSubmit={e=>{
@@ -436,9 +361,9 @@ export function CashDesk() {
       ) : (
         <>
           {warning && <p role="alert">{warning}</p>}
-          {tab === 'Condições' ? (
+          {tab === 'Configuração' ? (
             <Policies items={data.policies.filter((p) => include(stays[p.id]))} save={save} />
-          ) : tab === 'Conciliação' ? (
+          ) : tab === 'Extrato' ? (
             <Reconcile key={scope + property + start + last} lines={lines} save={save} />
           ) : (
             <>

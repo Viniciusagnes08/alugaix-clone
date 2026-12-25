@@ -90,18 +90,18 @@ export function OwnerStatement() {
     </details>
   );
 }
-export function GuestBill({ account: a, stay, load, checkout=false }) {
+export function GuestBill({ account: a, stay, load, checkout=false, navigate }) {
   const [show, setShow] = useState(false);
   const opened=useRef(false);
   useEffect(()=>{
-    if(checkout&&!opened.current&&a?.due&&!a.cancelled&&['sandbox','live','internal'].includes(a.mode)){
+    if(checkout&&!opened.current&&a?.due&&!a.cancelled&&['sandbox','live'].includes(a.mode)){
       opened.current=true;setShow(true);
     }
   },[checkout,a]);
   if (!a) return null;
   return (
     <div className="guest-pay">
-      <button onClick={() => setShow(true)}>
+      <button onClick={() => (navigate && !a.cancelled && ['internal', 'demo'].includes(a.mode) ? navigate('/pagar/' + a.id) : setShow(true))}>
         <ReceiptText size={17} />
         {a.cancelled
           ? 'Histórico financeiro'
@@ -116,6 +116,11 @@ export function GuestBill({ account: a, stay, load, checkout=false }) {
         {tr(a.status)}
         {!!a.due && !a.cancelled ? ' · ' + cash(a.due) : ''}
       </span>
+      {!!a.deadline && (
+        <span>
+          Pague até {new Date(a.deadline).toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+        </span>
+      )}
       {show && <Payment key={a.id} checkout={checkout} a={a} title={stay.name} close={() => setShow(false)} load={load} />}
     </div>
   );
@@ -289,11 +294,12 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                 )}
                 {m.pix&&<div>
                   <small>Recebedor · {m.pix.receiver}</small>
-                  <small>Identificador Pix · {m.pix.txid}</small>
+                  <small>Código do pagamento: {m.pix.txid}</small>
+                  {admin&&m.pix.proof&&<small>Transação informada pelo viajante: {m.pix.proof}</small>}
                   {m.state==='pending'&&(m.pix.reported?
                     <p role="status">Pagamento informado. Aguardando conferência no extrato. Não pague novamente.</p>:
                     !admin&&!a.cancelled&&<p>Confira o recebedor e o valor no banco. Após pagar, avise a equipe abaixo.</p>)}
-                  {m.state==='pending'&&admin&&<button className="paygo" onClick={()=>start('confirmPix',m)}>Conferir crédito Pix</button>}
+                  {m.state==='pending'&&admin&&<button className="paygo" onClick={()=>start('confirmPix',m)}>Conferir crédito</button>}
                 </div>}
                 {m.state === 'pending' && !a.cancelled && m.kind === 'charge' && m.mode !== 'demo' && !m.pix?.reported && (
                   <>
@@ -476,7 +482,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
               </>
             )}
             {stage==='confirmPix'&&<>
-              <p>Confira o crédito de {cash(move.cents)} e o identificador {move.pix.txid} diretamente no banco.</p>
+              <p>Confira o crédito de {cash(move.cents)} e o código {move.pix.txid} diretamente no banco.{move.method==='BANK'?' Na transferência internacional, registre o valor que chegou.':''}</p>
               <label>Valor creditado antes das taxas (R$)<input type="number" name="amount" step=".01" required min=".01"/></label>
               <label>Taxa bancária (R$)<input type="number" name="fee" step=".01" required min="0" defaultValue="0"/></label>
               <label><input type="checkbox" name="checked" required/> Verifiquei o crédito no extrato</label>
@@ -489,8 +495,8 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                   <input required type="date" name="date" defaultValue={todayISO()} max={todayISO()} />
                 </label>
                 <label>
-                  {stage==='confirmPix'?'EndToEndId do Pix (32 caracteres)':'Referência do comprovante'}
-                  <input name="reference" required minLength="3" maxLength="120" />
+                  {stage==='confirmPix'&&move.method==='PIX'?'Código da transação no banco (32 caracteres, começa com E)':'Referência do comprovante'}
+                  <input name="reference" required minLength="3" maxLength="120" defaultValue={stage==='confirmPix'?move.pix.proof||'':''} />
                 </label>
               </>
             )}

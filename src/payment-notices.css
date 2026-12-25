@@ -9,3 +9,4 @@
 .payment-notice a{margin-right:12px}
 .payment-notice>button{padding:4px}
 @media(max-width:680px){.payment-notice{bottom:85px}}
+.payment-notice, .payment-notice :is(a, button, small, p) { font-family: var(--font-body); }

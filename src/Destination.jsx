@@ -38,8 +38,8 @@ export function Destination({data,reload}){
 export function VerifyDestinations({data,save}){
   if(!data)return null;
   return <section className="box">
-    <h2>{data.enabled?'Repasses automáticos':'Repasses manuais'}</h2>
-    {!data.enabled&&<p>Confira o beneficiário e o valor líquido. Faça o Pix no banco e só depois registre a transferência com a referência do comprovante.</p>}
+    <h2>{data.enabled?'Repasses automáticos':'Chaves Pix dos anfitriões'}</h2>
+    {!data.enabled&&<p>Confira a titularidade de cada chave antes de aprovar. Só chaves aprovadas recebem repasse.</p>}
     {data.destinations?.length===0&&<p>Nenhuma chave cadastrada.</p>}
     {data.destinations?.map(p=><form key={p.version+String(p.approved)} className="controls" onSubmit={e=>{
       e.preventDefault();

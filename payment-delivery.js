@@ -5,7 +5,7 @@ import {methods} from './src/billing.js';
 export const roles={guest:'Viajante',host:'Anfitrião',admin:'Financeiro'};
 export const routes={guest:'/viajante?aba=pagamentos',host:'/anfitriao?aba=ganhos',admin:'/admin?aba=financeiro'};
 const types={
-  reported:['Pix informado','O viajante informou um Pix de {valor}. Confira o crédito no extrato antes de dar baixa.'],
+  reported:['Pagamento informado','O viajante informou um pagamento de {valor}. Confira o crédito no extrato antes de dar baixa.'],
   confirmed:['Pagamento aprovado','O pagamento de {valor} foi aprovado e aguarda liquidação.'],
   paid:['Pagamento recebido','O crédito de {valor} foi registrado. O repasse ao anfitrião é uma etapa separada.'],
   refunding:['Estorno em andamento','O estorno de {valor} está em processamento.'],

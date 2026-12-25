@@ -94,7 +94,7 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
         const r=mine.find(r=>r.id===a.id),stay=list.find(s=>s.id===r.stayId);
         return stay&&<article key={a.id} className="vt-bill">
           <div><strong>{stay.name}{example(a)?' · Simulação':''}</strong><p>{full(r.start)} a {full(r.end)} · {cash(a.total)}</p></div>
-          <GuestBill account={a} stay={stay} load={load}/>
+          <GuestBill account={a} stay={stay} load={load} navigate={navigate}/>
         </article>
       })}
       {!user && <a href="/entrar?voltar=/viagens">Entre para ver suas reservas</a>}
@@ -122,7 +122,7 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
                       ? 'Cancelada'
                       : r.departure || r.end < todayISO()
                         ? 'Concluída'
-                        : r.start<=today?'Em viagem':'Confirmada'}
+                        : finance?.accounts.find((a) => a.id === r.id)?.deadline?'Aguardando pagamento':r.start<=today?'Em viagem':'Confirmada'}
                   {stay.demo ? ' · Imóvel de exemplo' : ''}
                 </span>
                 <h2>{stay.name}</h2>
@@ -141,6 +141,7 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
                 {!r.local && (
                   <GuestBill
                     checkout={created===r.id}
+                    navigate={navigate}
                     account={finance?.accounts.find((a) => a.id === r.id)}
                     stay={stay}
                     load={load}
