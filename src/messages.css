@@ -31,12 +31,12 @@
   color: #152341;
   background: #fff;
   border-radius: 12px;
-  border: 1px solid #d9e4df;
+  border: 1px solid #ccd3e0;
 }
 .guest-center > button:hover,
 .trip-extras > button:hover,
 .score-buttons button:hover {
-  background: #f0f7f4;
+  background: #f2f5fa;
 }
 .guest-center > button strong {
   background: #172c5b;
@@ -46,7 +46,7 @@
   font-size: 11px;
 }
 .trip-extras > button {
-  background: #edf6f2;
+  background: #eaeffb;
   border: 0;
 }
 .trip-extras span {
@@ -88,20 +88,20 @@
 }
 .guest-sheet .note {
   padding: 15px 0;
-  border-top: 1px solid #e3eae6;
+  border-top: 1px solid #e3e8f2;
   overflow-wrap: anywhere;
 }
 .guest-sheet .note small,
 .guest-sheet small {
   display: block;
-  color: #687873;
+  color: #5f6880;
   font-size: 13px;
   margin-top: 5px;
   line-height: 1.45;
 }
 .guest-sheet .inbox-head {
   justify-content: space-between;
-  color: #51635d;
+  color: #5f6880;
   font-size: 13px;
   margin-bottom: 12px;
 }
@@ -140,7 +140,7 @@
 }
 .guest-sheet .score-buttons button[aria-pressed='true'] {
   border-color: #183061;
-  background: #eff7f3;
+  background: #f2f5fa;
 }
 .auto-panel .flow-row {
   display: grid;
@@ -219,7 +219,7 @@
   max-width: 100%;
 }
 .auto-panel [aria-pressed='true'] {
-  background: #dcf2e7;
+  background: #e6f3ec;
   color: var(--green);
 }
 .auto-panel .controls input[readonly] {

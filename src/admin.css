@@ -30,9 +30,9 @@
 .ops .access-tabs b { font-variant-numeric: tabular-nums; }
 .ops {
   --ink: #171c28;
-  --line: #e1e6e4;
+  --line: #e1e6ef;
   --green: #182f60;
-  --mute: #66756f;
+  --mute: #5f6880;
   color: var(--ink);
   font-size: 14px;
   line-height: 1.42;
@@ -41,7 +41,7 @@
 .ops.workspace,
 .ops.gate {
   min-height: 100dvh;
-  background: #f4f6f5;
+  background: #f2f5fa;
 }
 .ops a {
   color: inherit;
@@ -83,7 +83,7 @@
   font-size: 13px;
 }
 .ops button:hover {
-  background: #eef4f1;
+  background: #eaeffb;
 }
 .ops button.primary {
   background: #193164;
@@ -138,7 +138,7 @@
   max-width: 470px;
   display: grid;
   gap: 20px;
-  box-shadow: 0 14px 52px #112e2110;
+  box-shadow: 0 14px 52px #14264f14;
   overflow-wrap: anywhere;
 }
 .ops .gatebox > svg {
@@ -201,8 +201,8 @@
   overflow-wrap: anywhere;
 }
 .ops .rail {
-  background: #121b2f;
-  color: #e9f2ee;
+  background: #14264f;
+  color: #eef2fb;
   position: fixed;
   inset: 0 auto 0 0;
   width: 222px;
@@ -219,7 +219,7 @@
 .ops .rail button,
 .ops .rail-end > a {
   border: 0;
-  color: #c6d8d3;
+  color: #c3cde2;
   justify-content: flex-start;
   font-size: 14px;
   font-weight: 500;
@@ -230,7 +230,7 @@
 }
 .ops .group-name {
   font-size: 10px;
-  color: #90ada5;
+  color: #8f9dbb;
   text-transform: uppercase;
   letter-spacing: 1.5px;
   padding: 20px 14px 10px;
@@ -240,8 +240,14 @@
 .ops .rail-end > a:hover {
   background: #ffffff10;
 }
+/* The wordmark has to fit beside the close button on phones */
+.ops .rail .vh-logo { width: 100%; height: auto; max-width: 168px; }
+.ops .rail button .count { margin-left: auto; background: #f26b3a; color: white; border-radius: 99px; font-size: 12px; padding: 1px 8px; font-weight: 700; }
+.ops.editbox .review-photos { display: flex; gap: 8px; overflow: auto; }
+.ops.editbox .review-photos img { height: 104px; border-radius: 10px; flex: none; }
+.ops.editbox .review-hint { color: #7a4700; }
 .ops .rail button[aria-current] {
-  background: #cff0da;
+  background: #ffffff;
   color: #111b31;
   font-weight: 700;
 }
@@ -267,7 +273,7 @@
   overflow: hidden;
 }
 .ops .rail-end small {
-  color: #a7c2bb;
+  color: #a6b3cf;
   font-size: 11px;
 }
 .ops .rail-end button,
@@ -368,7 +374,7 @@
   max-width: 100%;
 }
 .ops .kpis span {
-  color: #425850;
+  color: #3b4459;
   font-size: 13px;
   font-weight: 600;
 }
@@ -380,8 +386,8 @@
   color: var(--green);
 }
 .ops .kpis button:first-child {
-  background: #dff2e7;
-  border-color: #c7e6d3;
+  background: #eaeffb;
+  border-color: #cbd8f5;
 }
 .ops .two-panels {
   grid-template-columns: minmax(0, 1.65fr) minmax(310px, 1fr);
@@ -421,7 +427,7 @@
   justify-content: flex-start;
   border: 0;
   gap: 0;
-  background: #edf2ef;
+  background: #e9eef7;
   padding: 0;
   border-radius: 4px;
 }
@@ -439,7 +445,7 @@
   background: #efb970;
 }
 .ops .key span:nth-child(3):before {
-  background: #e1e9e5;
+  background: #dfe5f0;
 }
 .ops .plot span {
   position: absolute;
@@ -451,7 +457,7 @@
 }
 .ops .chartline {
   font-size: 12px;
-  color: #485e56;
+  color: #3b4459;
 }
 .ops .link {
   padding: 5px;
@@ -512,13 +518,13 @@
 }
 .ops td,
 .ops th {
-  border-bottom: 1px solid #e8eeea;
+  border-bottom: 1px solid #e6ebf4;
   padding: 13px 11px;
   white-space: nowrap;
 }
 .ops th {
   background: #f5f8f6;
-  color: #556961;
+  color: #5f6880;
   font-size: 12px;
   font-weight: 600;
 }
@@ -548,7 +554,7 @@
 }
 .ops .meter {
   height: 6px;
-  background: #e7ede9;
+  background: #e3e8f2;
   border-radius: 8px;
   width: 52px;
   display: inline-block;
@@ -565,7 +571,7 @@
   border-radius: 15px;
   padding: 5px 10px;
   color: #14614d;
-  background: #e6f5ec;
+  background: #e6f3ec;
   font-weight: 600;
   font-size: 12px;
 }
@@ -597,10 +603,10 @@
 }
 .ops .timeline td:not(:first-child) button {
   width: 100%;
-  background: #edf2ef;
+  background: #e9eef7;
   border: 0;
   border-radius: 6px;
-  color: #587166;
+  color: #5f6880;
 }
 .ops .timeline td:not(:first-child) .taken {
   background: #203e7f;
@@ -871,3 +877,6 @@
     font-size: 15px;
   }
 }
+.ops.editbox .full-edit { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border: 1px solid var(--green); border-radius: 10px; color: var(--green); font-weight: 600; }
+.ops.editbox .full-edit:hover { background: #eaeffb; }
+.ops.editbox p a { text-decoration: underline; }

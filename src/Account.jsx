@@ -1,13 +1,12 @@
 import { GoogleLogin } from './GoogleLogin';
 import Logo from './Logo';
 import AccountCenter from './AccountCenter';
-const LocationPicker = React.lazy(() => import('./LocationPicker'));
 import React, { useState, useEffect, useRef } from 'react';
 import { useSite, request } from './Store';
-import { amenities, addDays, todayISO } from './rules';
+import { addDays, todayISO } from './rules';
 import { tr } from './i18n';
 import { money } from './data';
-import { Compass, House, MapPin, ImagePlus, ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
+import { Compass, House, MapPin, ArrowLeft, ArrowRight } from 'lucide-react';
 export const loginFor = (path) => '/entrar?voltar=' + encodeURIComponent(path);
 export function Login({ navigate, path }) {
   const { user, refresh } = useSite();
@@ -211,183 +210,6 @@ function AuthShell({ children }) {
         </aside>
         <div className="login-card">{children}</div>
       </div>
-    </main>
-  );
-}
-const asURL = (file) =>
-  new Promise((ok, fail) => {
-    const reader = new FileReader();
-    reader.onload = () => ok(reader.result);
-    reader.onerror = () => fail(new Error('Erro de leitura da imagem'));
-    reader.readAsDataURL(file);
-  });
-export function Listing({ navigate }) {
-  const { user, refresh, list } = useSite();
-  const [photos, setPhotos] = useState([]),
-    [point, setPoint] = useState(null),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  if (!user)
-    return (
-      <main className="container simple-page">
-        <h1>Anuncie seu imóvel</h1>
-        <p>Entre ou crie uma conta para cadastrar fotos, valores e localização.</p>
-        <button className="black-button" onClick={() => navigate(loginFor('/anunciar'))}>
-          Entrar ou criar conta
-        </button>
-      </main>
-    );
-  async function upload(e) {
-    const files = [...e.target.files];
-    e.target.value = '';
-    if (
-      files.length + photos.length > 10 ||
-      files.reduce((n, f) => n + f.size, 0) + photos.reduce((n, f) => n + f.size, 0) > 12 * 1024 * 1024
-    )
-      return setError('Envie até 10 fotos e 12 MB no total.');
-    setBusy(true);
-    setError('');
-    try {
-      const next = await Promise.all(files.map(async (f) => ({ url: await asURL(f), size: f.size })));
-      setPhotos(photos.concat(next));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  function move(i, to) {
-    const next = [...photos];
-    next.splice(to, 0, next.splice(i, 1)[0]);
-    setPhotos(next);
-  }
-  async function submit(e) {
-    e.preventDefault();
-    if (!photos.length || !point)
-      return setError('Adicione pelo menos uma foto e marque a localização.');
-    const form = new FormData(e.currentTarget),
-      payload = Object.fromEntries(form);
-    for (const key of ['price', 'cleaning', 'guests', 'rooms', 'beds', 'baths'])
-      payload[key] = Number(payload[key]);
-    setBusy(true);
-    setError('');
-    try {
-      const { id } = await request('listings', {
-        ...payload,
-        features: form.getAll('feature'),
-        photos: photos.map((f) => f.url),
-        lat: point[0],
-        lng: point[1],
-      });
-      await refresh();
-      navigate('/anfitriao?aba=imoveis&imovel=' + id);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <main className="editor container">
-      <a href="/anfitriao?aba=imoveis">← Painel do anfitrião</a>
-      <h1>Novo anúncio</h1>
-      <form onSubmit={submit}>
-        <h2>Cadastrar imóvel</h2>
-        <label>
-          Nome do anúncio
-          <input name="name" required minLength="2" maxLength="100" />
-        </label>
-        <div className="pair">
-          <label>
-            Cidade
-            <input name="city" required minLength="2" maxLength="100" />
-          </label>
-          <label>
-            Bairro
-            <input name="area" required minLength="2" maxLength="100" />
-          </label>
-        </div>
-        <label>
-          Sobre o espaço
-          <textarea name="description" required minLength="2" maxLength="2500" rows="4" />
-        </label>
-        <div className="pair">
-          {[
-            ['guests', 'Hóspedes'],
-            ['rooms', 'Quartos'],
-            ['beds', 'Camas'],
-            ['baths', 'Banheiros'],
-            ['price', 'Diária (R$)'],
-            ['cleaning', 'Limpeza (R$)'],
-          ].map(([key, label], i) => (
-            <label key={key}>
-              {label}
-              <input
-                name={key}
-                type="number"
-                required
-                defaultValue={i < 4 ? 1 : i === 5 ? 0 : ''}
-                min={i < 4 ? 1 : i === 5 ? 0 : 0.01}
-                step={i < 4 ? 1 : 0.01}
-                max={i === 0 ? 16 : i < 4 ? 40 : 100000}
-              />
-            </label>
-          ))}
-        </div>
-        <h2>Comodidades</h2>
-        <div className="options">
-          {amenities.map((x) => (
-            <label key={x}>
-              <input name="feature" type="checkbox" value={x} />
-              {tr(x)}
-            </label>
-          ))}
-        </div>
-        <h2>
-          <ImagePlus /> Fotos do imóvel
-        </h2>
-        <p>A primeira foto será a capa. Até 10 imagens e 12 MB no total.</p>
-        <input
-          type="file"
-          multiple
-          aria-label="Adicionar fotos"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={upload}
-          disabled={busy}
-        />
-        <div className="uploads">
-          {photos.map((p, i) => (
-            <div key={i}>
-              <img src={p.url} alt={'Foto ' + (i + 1)} />
-              <button type="button" aria-label="Anterior" disabled={!i} onClick={() => move(i, i - 1)}>
-                <ArrowLeft />
-              </button>
-              <button
-                type="button"
-                aria-label="Próxima"
-                disabled={i === photos.length - 1}
-                onClick={() => move(i, i + 1)}
-              >
-                <ArrowRight />
-              </button>
-              <button
-                type="button"
-                aria-label="Excluir foto"
-                onClick={() => setPhotos(photos.filter((_, j) => j !== i))}
-              >
-                <Trash2 />
-              </button>
-            </div>
-          ))}
-        </div>
-        <React.Suspense fallback={<div className="pick-map loading">Carregando mapa…</div>}>
-          <LocationPicker point={point} setPoint={setPoint} />
-        </React.Suspense>
-        {error && <p role="alert">{error}</p>}
-        <button className="black-button" disabled={busy}>
-          {busy ? 'Processando…' : 'Publicar imóvel'}
-        </button>
-      </form>
     </main>
   );
 }

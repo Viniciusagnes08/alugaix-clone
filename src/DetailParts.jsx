@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { Modal } from './Store';
 import { tr } from './i18n';
+import { amenities as known } from './rules';
 
 const PlaceMap = React.lazy(() => import('./PlaceMap'));
 
@@ -196,6 +197,7 @@ export function Highlights({ stay }) {
 }
 
 const icons = [Wifi, CookingPot, AirVent, Tv, Car, Waves, PawPrint, WashingMachine, Laptop, Accessibility];
+export const amenityIcon = (name) => icons[known.indexOf(name)] || Check;
 export function Amenities({ stay, all }) {
   return (
     <ul className="amenity-list">

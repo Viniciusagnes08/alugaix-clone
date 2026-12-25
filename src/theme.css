@@ -929,7 +929,7 @@ label.check input {
 .host-band {
   margin: clamp(56px, 7vw, 96px) 0 0;
   background: var(--lake);
-  color: #f3efe8;
+  color: #f2f5fa;
   position: relative;
   overflow: hidden;
 }
@@ -963,7 +963,7 @@ label.check input {
   color: #b4c6ff;
 }
 .host-band p {
-  color: #d5ddd9;
+  color: #d5dcea;
   font-size: 17px;
   line-height: 1.65;
   max-width: 560px;
@@ -1008,7 +1008,7 @@ label.check input {
   color: #ffffff;
 }
 .band-list span {
-  color: #c7d2cd;
+  color: #c9d2e4;
   font-size: 14.5px;
 }
 
@@ -1736,38 +1736,6 @@ label.check input {
 .vt {
   --line: #e3e7ef;
 }
-.vh h1 {
-  font-family: var(--font-display);
-  font-weight: 550;
-  letter-spacing: -0.03em;
-}
-.vh h1 i,
-.vh h1 em {
-  font-family: var(--font-display);
-  font-style: italic;
-  color: var(--brand);
-  font-weight: 450;
-  font-size: 1em;
-}
-.vh h2 {
-  font-family: var(--font-display);
-  font-weight: 560;
-}
-.vh .vh-kicker {
-  color: var(--brand-ink);
-}
-.vh :is(button, select, input, textarea) {
-  border-color: var(--line-2);
-  border-radius: 12px;
-}
-.vh button.vh-dark {
-  background: var(--ink);
-  border-color: var(--ink);
-}
-.vh nav button[aria-current] {
-  background: var(--brand-soft);
-  border-color: var(--brand);
-}
 .trip-card,
 .schedule {
   background: var(--surface);
@@ -2484,3 +2452,13 @@ td.wrap {
     padding-inline: 0;
   }
 }
+
+/* Work areas do not need the trip search */
+.site-header.work :is(.mobile-search-trigger, .search-wrap) { display: none; }
+.site-header.work .header-inner { grid-template-columns: 1fr auto; }
+
+@media (max-width: 760px) {
+  .site-header.work { min-height: 0; }
+  .site-header.work .header-inner { grid-template-rows: 62px; min-height: 62px; }
+}
+.vt .guest-center { margin-top: 22px; }

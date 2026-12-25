@@ -1,7 +1,7 @@
 import React, {useEffect, useState, useRef} from 'react';
 import Chat from './Chat';
 import {Destination} from './Destination';
-import {MessageCircle,House, LayoutDashboard, CalendarDays, CalendarCheck, Wallet, Plus, ArrowRight, ChevronLeft, ChevronRight, RefreshCw} from 'lucide-react';
+import {MessageCircle,House, LayoutDashboard, CalendarDays, CalendarCheck, Wallet, Plus, ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Pencil, ExternalLink, Images, Pause, Play, Clock3, LogIn, CircleCheck} from 'lucide-react';
 import {request, useSite, Modal} from './Store';
 import {cash, useFinance} from './Payments';
 import {money} from './data';
@@ -20,6 +20,15 @@ const valid = a => !a.demo && !['sandbox','demo'].includes(a.mode);
 const settled = a => !a.cancelled && !a.review;
 const monthName = date => new Date(date+'T12:00:00Z').toLocaleDateString('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'});
 const field = (form,key) => form.elements.namedItem(key).value;
+const stateOf = s => s.review?['wait','Em análise']:s.paused?['off','Pausado']:['on','Publicado'];
+const saved = {analise:'Anúncio enviado. A equipe vai conferir e publicar assim que aprovar.',edicao:'Alterações salvas.',novo:'Anúncio publicado.'};
+const filters = [['','Todas'],['ativas','Atuais e futuras'],['anteriores','Encerradas'],['canceladas','Canceladas']];
+// What the host can do to improve a listing.
+const advice = s => [
+  s.photos.length<5&&'Adicione mais fotos',
+  (s.description||'').length<120&&'Conte mais na descrição',
+  s.features.length<4&&'Revise as comodidades',
+].filter(Boolean);
 
 export default function Host({path,navigate}) {
   const {user,list,refresh,ranges,blocks,unread}=useSite();
@@ -30,7 +39,7 @@ export default function Host({path,navigate}) {
   const stay=chosen || (tab==='calendario'?own[0]:null);
   const go=(key,id=stay?.id)=>navigate('/anfitriao?aba='+key+(id?'&imovel='+id:''));
   const [bookings,setRows]=useState(null),[filter,setFilter]=useState(''),[month,setMonth]=useState('');
-  const [edit,setEdit]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,say]=useState('');
+  const [ask,setAsk]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,say]=useState('');
   const [readError,setReadError]=useState(false);
   const seq=useRef(0);
   const {data:finance,error:financeError,load:reloadMoney}=useFinance(false);
@@ -47,14 +56,26 @@ export default function Host({path,navigate}) {
     window.addEventListener('focus',load);
     return ()=>{clearInterval(timer);window.removeEventListener('focus',load);seq.current++;};
   },[]);
-  useEffect(()=>{setFilter('');setError('');setEdit(null);},[path]);
-  useEffect(()=>{if(notice){const t=setTimeout(()=>say(''),4500);return()=>clearTimeout(t);}},[notice]);
+  useEffect(()=>{setFilter('');setError('');setAsk(null);},[path]);
+  useEffect(()=>{
+    const key=query.get('salvo');
+    if(!saved[key])return;
+    say(saved[key]);
+    navigate('/anfitriao?aba=imoveis',true);
+  },[path]);
+  useEffect(()=>{if(notice){const t=setTimeout(()=>say(''),7000);return()=>clearTimeout(t);}},[notice]);
+  const menu=useRef();
+  // On phones the menu scrolls sideways: keep the current tab in sight.
+  useEffect(()=>{
+    const el=menu.current?.querySelector('[aria-current]');
+    if(el)menu.current.scrollLeft=el.offsetLeft-menu.current.offsetLeft-20;
+  },[tab]);
   async function update(){await Promise.all([load(),refresh(),reloadMoney()]);}
   async function send(route,body,msg){
     if(busy)return;
     setBusy(true);setError('');say('');
     try {
-      await request(route,body);await update();setEdit(null);say(msg);return true;
+      await request(route,body);await update();setAsk(null);say(msg);return true;
     } catch(e){setError(e.message);return false;}
     finally{setBusy(false);}
   }
@@ -69,69 +90,78 @@ export default function Host({path,navigate}) {
   const filtered=filter==='ativas'?upcoming:filter==='canceladas'?rows.filter(r=>r.cancelled):
     filter==='anteriores'?rows.filter(r=>!r.cancelled&&!upcoming.includes(r)):rows;
   const newListing=()=>navigate('/anunciar/novo');
-  function action(r,mode){
-    const reason=mode==='cancel'?window.prompt('Informe o motivo do cancelamento para '+r.guest):undefined;
-    if(mode==='cancel'&&reason===null)return;
-    const what={arrival:'Registrar entrada',departure:'Registrar saída',cancel:'Cancelar reserva'}[mode];
-    if(window.confirm(what+' · '+r.guest+' · '+name(r.stayId)+' · '+br(r.start)+' a '+br(r.end)+'?'))
-      send('host/bookings',{id:r.id,mode,reason},'Reserva atualizada.');
-  }
+  const edit=id=>navigate('/anunciar/editar/'+id);
+  const pause=s=>send('host/listings',{id:s.id,name:s.source?.name||s.name,description:s.description,price:s.price,cleaning:s.cleaning,guests:s.guests,paused:!s.paused},
+    s.paused?'Anúncio de volta às buscas.':'Anúncio pausado. Reservas já feitas continuam valendo.');
+  const doIt={arrival:'Registrar entrada',departure:'Registrar saída',cancel:'Cancelar reserva'};
   const reservations=items=>readError?<p role="alert">Não foi possível consultar reservas. <button onClick={load}>Tentar novamente</button></p>:
-    !bookings?<p>Consultando reservas…</p>:!items.length?<p className="vh-muted">Nenhuma reserva neste período.</p>:
+    !bookings?<p>Consultando reservas…</p>:!items.length?<div className="vh-none"><CalendarCheck size={26} strokeWidth={1.5} aria-hidden="true"/><b>Nenhuma reserva por aqui</b><span>Quando alguém reservar, os dados do hóspede e as datas aparecem nesta lista.</span></div>:
     items.map(r=><article className="vh-row" key={r.id}>
       <div><b>{r.guest}</b><small>{name(r.stayId)} · {r.guests} pessoa(s)</small></div>
       <div>{br(r.start)} a {br(r.end)}<small>{nightsBetween(r.start,r.end)} noite(s) · {money(r.total)}</small></div>
       <div><span className="vh-tag">{label(r)}</span><small>#{r.id.slice(0,8)}</small></div>
       <div className="vh-tools">
         {!r.cancelled&&!r.departure&&<>
-          {!r.arrival&&r.start<=today&&today<r.end&&<button disabled={busy} onClick={()=>action(r,'arrival')}>Registrar entrada</button>}
-          {!!r.arrival&&<button disabled={busy} onClick={()=>action(r,'departure')}>Registrar saída</button>}
+          {!r.arrival&&r.start<=today&&today<r.end&&<button disabled={busy} onClick={()=>setAsk({r,mode:'arrival'})}>Registrar entrada</button>}
+          {!!r.arrival&&<button disabled={busy} onClick={()=>setAsk({r,mode:'departure'})}>Registrar saída</button>}
           {!r.arrival&&r.start>=today&&(r.hasPayment?<small>Cancelamento com pagamento requer revisão da equipe.</small>:
-            <button disabled={busy} className="vh-cancel" onClick={()=>action(r,'cancel')}>Cancelar reserva</button>)}
+            <button disabled={busy} className="vh-cancel" onClick={()=>setAsk({r,mode:'cancel'})}>Cancelar reserva</button>)}
         </>}
       </div>
     </article>);
-  const properties=items=><div className="vh-props">{items.map(s=>
-    <article key={s.id}>
-      <img src={s.image} alt=""/>
-      <div><span className="vh-tag">{s.paused?'Pausado':'Publicado'}</span>
-        <h3><a href={'/imovel/'+s.id}>{s.name}</a></h3>
-        <small>{s.city} · {s.guests} hóspedes</small>
+  const properties=items=><div className="vh-props">{items.map(s=>{
+    const [kind,text]=stateOf(s),tips=advice(s);
+    return <article key={s.id}>
+      <button className="vh-photo" onClick={()=>edit(s.id)} aria-label={'Editar '+s.name}><img src={s.image} alt="" loading="lazy"/>
+        <span><Images size={14} aria-hidden="true"/> {s.photos.length}</span></button>
+      <div>
+        <span className={'vh-tag '+kind}>{text}</span>
+        <h3>{s.name}</h3>
+        <small>{s.area}, {s.city} · {s.guests} {s.guests>1?'hóspedes':'hóspede'}</small>
         <p><b>{money(s.price)}</b> / noite</p>
+        {s.review?<p className="vh-hint"><Clock3 size={15} aria-hidden="true"/> A equipe está conferindo. Você ainda pode editar.</p>:
+          tips.length>0&&<p className="vh-hint">{tips.join(' · ')}</p>}
         <div className="vh-tools">
-          <button onClick={()=>{setError('');setEdit(s);}}>Editar anúncio</button>
-          <button onClick={()=>go('calendario',s.id)}>Calendário</button>
+          <button className="vh-dark" onClick={()=>edit(s.id)}><Pencil size={15}/>Editar anúncio</button>
+          <button onClick={()=>go('calendario',s.id)}><CalendarDays size={15}/>Calendário</button>
+          <button className="vh-icon" onClick={()=>navigate('/imovel/'+s.id)} aria-label="Ver como o viajante vê" title="Ver como o viajante vê"><ExternalLink size={16}/></button>
+          {!s.review&&<button className="vh-icon" disabled={busy} onClick={()=>pause(s)} aria-label={s.paused?'Voltar a receber reservas':'Pausar novas reservas'} title={s.paused?'Voltar a receber reservas':'Pausar novas reservas'}>{s.paused?<Play size={16}/>:<Pause size={16}/>}</button>}
         </div>
       </div>
-    </article>)}</div>;
+    </article>;})}</div>;
   const earningsTab=tab==='ganhos';
   const showFinancial=earningsTab||tab==='inicio';
-  return <main className="vh container">
+  const todo=[
+    ...rows.filter(r=>!r.cancelled&&!r.arrival&&r.start<=today&&today<r.end).map(r=>[LogIn,'Registre a entrada de '+r.guest,name(r.stayId),()=>setAsk({r,mode:'arrival'})]),
+    ...rows.filter(r=>!r.cancelled&&r.arrival&&!r.departure&&r.end<=today).map(r=>[CircleCheck,'Registre a saída de '+r.guest,name(r.stayId),()=>setAsk({r,mode:'departure'})]),
+    ...(unread?.host?[[MessageCircle,'Responda às mensagens dos viajantes',unread.host+' sem leitura',()=>go('mensagens',null)]]:[]),
+    ...(stay?[stay]:own).filter(s=>!s.review&&advice(s).length).slice(0,3).map(s=>[Pencil,'Complete o anúncio '+s.name,advice(s).join(' · '),()=>edit(s.id)]),
+  ];
+  const [,title]=tabs.find(([k])=>k===tab);
+  return <main className="vh vh-shell container">
+    <aside>
+      <small className="vh-kicker">Área do anfitrião</small>
+      <nav ref={menu} aria-label="Painel do anfitrião">{tabs.map(([key,text,Icon])=>
+        <button key={key} aria-current={tab===key?'page':undefined} onClick={()=>go(key)}><Icon size={18} strokeWidth={1.8}/>{text}{key==='mensagens'&&!!unread?.host&&<em>{unread.host}</em>}</button>)}</nav>
+      <button className="vh-dark vh-new" onClick={newListing}><Plus size={17}/>Novo anúncio</button>
+    </aside>
+    <div className="vh-body">
     <div className="vh-line">
-      <div><small className="vh-kicker">ÁREA DO ANFITRIÃO</small><h1>Painel do <i>anfitrião</i></h1></div>
+      <h1>{tab==='inicio'?'Olá, '+user.name.split(' ')[0]:title}</h1>
       <div className="vh-tools">
-        <button onClick={update} aria-label="Atualizar painel"><RefreshCw size={16}/></button>
-        <button className="vh-dark" onClick={newListing}><Plus size={17}/>Novo anúncio</button>
-      </div>
-    </div>
-    <nav aria-label="Painel do anfitrião">{tabs.map(([key,title,Icon])=>
-      <button key={key} aria-current={tab===key?'page':undefined} onClick={()=>go(key)}><Icon size={17}/>{title}{key==='mensagens'&&!!unread?.host&&' ('+unread.host+')'}</button>)}</nav>
-    <div className="vh-line">
-      <h2>{tab==='inicio'?'Olá, '+user.name.split(' ')[0]:tabs.find(([k])=>k===tab)[1]}</h2>
-      <div className="vh-tools">
-        {tab!=='mensagens'&&own.length>0&&<select aria-label="Filtrar imóvel" value={stay?.id||''} onChange={e=>go(tab,e.target.value)}>
+        {tab!=='mensagens'&&own.length>1&&<select aria-label="Filtrar imóvel" value={stay?.id||''} onChange={e=>go(tab,e.target.value)}>
           {tab!=='calendario'&&<option value="">Todos os imóveis</option>}
           {own.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
         </select>}
-        {tab==='reservas'&&<select aria-label="Filtrar reservas" value={filter} onChange={e=>setFilter(e.target.value)}>
-          <option value="">Todas as reservas</option><option value="ativas">Atuais e futuras</option><option value="anteriores">Encerradas</option><option value="canceladas">Canceladas</option>
-        </select>}
-        {earningsTab&&<><label>Mês de entrada <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
+        {earningsTab&&<><label className="vh-month">Mês de entrada <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
           {month&&<button onClick={()=>setMonth('')}>Todo o período</button>}</>}
+        <button className="vh-icon" onClick={update} aria-label="Atualizar painel" title="Atualizar painel"><RefreshCw size={16}/></button>
       </div>
     </div>
-    {notice&&<p className="vh-success" role="status">{notice}</p>}
-    {error&&!edit&&<p role="alert">{error}</p>}
+    {tab==='reservas'&&own.length>0&&<div className="vh-chips" role="group" aria-label="Filtrar reservas">{filters.map(([key,text])=>
+      <button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{text}</button>)}</div>}
+    {notice&&<p className="vh-success" role="status"><CircleCheck size={18} aria-hidden="true"/>{notice}</p>}
+    {error&&!ask&&<p className="vh-error" role="alert">{error}</p>}
     {showFinancial&&financeError&&<p role="alert">Ganhos indisponíveis. <button onClick={reloadMoney}>Tentar novamente</button></p>}
     {showFinancial&&<div className="vh-stats">
       {(earningsTab?[
@@ -147,11 +177,13 @@ export default function Host({path,navigate}) {
       ]).map(([title,value])=><div key={title}><small>{title}</small><strong>{!finance&&typeof value==='string'?'—':value}</strong></div>)}
     </div>}
     {tab==='mensagens'?<Chat host path={path} navigate={navigate}/>:!own.length&&!earningsTab?<section className="vh-empty">
-      <House size={32}/><h2>Publique seu primeiro imóvel</h2>
-      <p>Adicione fotos, defina a diária e indique onde fica seu espaço. Depois da publicação, gerencie as datas e reservas aqui.</p>
+      <House size={32} strokeWidth={1.5}/><h2>Publique seu primeiro imóvel</h2>
+      <p>São seis etapas curtas: espaço, localização, fotos, comodidades, preço e revisão. O rascunho fica salvo se você precisar parar.</p>
       <button className="vh-dark" onClick={newListing}>Criar anúncio <ArrowRight size={16}/></button>
     </section>:<>
       {tab==='inicio'&&<>
+        {todo.length>0&&<section className="vh-todo"><h2>Para fazer agora</h2>{todo.map(([Icon,text,detail,run],i)=>
+          <button key={i} onClick={run}><i><Icon size={18} strokeWidth={1.8}/></i><span><b>{text}</b><small>{detail}</small></span><ChevronRight size={18}/></button>)}</section>}
         <div className="vh-line"><h2>Estadias atuais e próximas</h2><button onClick={()=>go('reservas')}>Ver reservas <ArrowRight size={15}/></button></div>
         {reservations(upcoming.slice(0,4))}
         <div className="vh-line"><h2>Seus imóveis</h2><button onClick={()=>go('imoveis')}>Ver todos</button></div>
@@ -173,23 +205,20 @@ export default function Host({path,navigate}) {
         </article>)}
       </>}
     </>}
-    {edit&&<Modal title="Editar anúncio" kind="vh" close={()=>{if(!busy){setEdit(null);setError('');}}}>
-      <form onSubmit={async e=>{
+    </div>
+    {ask&&<Modal title={doIt[ask.mode]} kind="vh" close={()=>{if(!busy){setAsk(null);setError('');}}}>
+      <form onSubmit={e=>{
         e.preventDefault();
-        const f=e.currentTarget;
-        const body={id:edit.id,name:field(f,'name'),description:field(f,'description'),paused:f.elements.paused.checked};
-        for(const key of ['price','cleaning','guests'])body[key]=Number(field(f,key));
-        await send('host/listings',body,'Anúncio atualizado.');
+        send('host/bookings',{id:ask.r.id,mode:ask.mode,reason:ask.mode==='cancel'?field(e.currentTarget,'reason'):undefined},'Reserva atualizada.');
       }}>
-        <label>Título<input name="name" required minLength={2} maxLength={100} defaultValue={edit.name}/></label>
-        <label>Descrição<textarea name="description" required minLength={2} maxLength={2500} rows={4} defaultValue={edit.description}/></label>
-        <label>Hóspedes<input type="number" required min="1" max="16" name="guests" defaultValue={edit.guests}/></label>
-        <label>Diária base (R$)<input type="number" name="price" min=".01" max="100000" step=".01" required defaultValue={edit.price}/></label>
-        <label>Limpeza (R$)<input type="number" name="cleaning" min="0" max="100000" step=".01" required defaultValue={edit.cleaning}/></label>
-        <label><span><input type="checkbox" name="paused" defaultChecked={edit.paused}/> Pausar novas reservas</span></label>
-        <small>Reservas já feitas mantêm os valores originais.</small>
+        <p><b>{ask.r.guest}</b> · {name(ask.r.stayId)}<br/>{br(ask.r.start)} a {br(ask.r.end)}</p>
+        {ask.mode==='cancel'&&<label>Motivo do cancelamento<textarea name="reason" required minLength={3} maxLength={300} rows={3}/></label>}
+        {ask.mode==='cancel'&&<small>As noites voltam a ficar livres no calendário.</small>}
         {error&&<p role="alert">{error}</p>}
-        <button className="vh-dark" disabled={busy}>Salvar alterações</button>
+        <div className="vh-tools">
+          <button type="button" disabled={busy} onClick={()=>{setAsk(null);setError('');}}>Voltar</button>
+          <button className={ask.mode==='cancel'?'vh-danger':'vh-dark'} disabled={busy}>{doIt[ask.mode]}</button>
+        </div>
       </form>
     </Modal>}
   </main>;
@@ -199,6 +228,12 @@ function Calendar({stay,send,busy,today,ranges,blocks}){
   const [month,setMonth]=useState(today.slice(0,7)+'-01');
   const [start,setStart]=useState(today),[end,setEnd]=useState(addDays(today,1));
   const [mode,setMode]=useState('rate');
+  const [picking,setPicking]=useState(false);
+  // First click starts the period, the second one closes it.
+  function choose(d){
+    if(picking&&d>start){setEnd(addDays(d,1));setPicking(false);}
+    else {setStart(d);setEnd(addDays(d,1));setPicking(true);}
+  }
   const next=addDays(month,32).slice(0,7)+'-01';
   const last=addDays(today,730);
   const periods=ranges.filter(r=>r.stayId===stay.id);
@@ -222,29 +257,30 @@ function Calendar({stay,send,busy,today,ranges,blocks}){
           return <button key={d} style={i?undefined:{gridColumnStart:new Date(d).getUTCDay()+1}}
             className={kind?'occupied':stay.rates[d]?'special':''} title={br(d)+' · '+(kind||value)}
             aria-pressed={start<=d&&d<end} disabled={d<today||d>=last}
-            onClick={()=>{setStart(d);setEnd(addDays(d,1));}}>
+            onClick={()=>choose(d)}>
             {Number(d.slice(-2))}<small>{kind||value.replace(/,00$/,'').replace(/^R\$\s*/,'')}</small>
           </button>;
         })}
       </div>
-      <p className="vh-muted">Valores por noite em reais. Diárias especiais aparecem em verde. Selecione uma data e ajuste o período ao lado.</p>
+      <p className="vh-legend"><span className="special">Diária especial</span><span className="occupied">Ocupada ou bloqueada</span></p>
+      <p className="vh-muted">Clique na primeira e na última noite para escolher o período. Os valores são por noite, em reais.</p>
     </section>
     <aside>
       <h3>Diária base · {money(stay.price)}</h3>
       <form onSubmit={e=>{e.preventDefault();call({mode,start,end,price:mode==='rate'?Number(field(e.currentTarget,'price')):undefined});}}>
-        <label>Ação<select value={mode} onChange={e=>setMode(e.target.value)}>
-          <option value="rate">Definir diária especial</option>
-          <option value="reset">Restaurar diária base</option>
-          <option value="block">Bloquear noites</option>
-        </select></label>
-        <label>Entrada<input type="date" required value={start} min={today} max={addDays(last,-1)} onChange={e=>{const d=e.target.value;setStart(d);if(d&&end<=d)setEnd(addDays(d,1));}}/></label>
-        <label>Saída<input type="date" required value={end} min={start?addDays(start,1):today} max={last} onChange={e=>setEnd(e.target.value)}/></label>
+        <div className="vh-modes" role="group" aria-label="O que fazer no período">
+          {[['rate','Preço especial'],['reset','Preço normal'],['block','Bloquear']].map(([key,text])=>
+            <button type="button" key={key} aria-pressed={mode===key} onClick={()=>setMode(key)}>{text}</button>)}
+        </div>
+        <div className="vh-two"><label>Entrada<input type="date" required value={start} min={today} max={addDays(last,-1)} onChange={e=>{const d=e.target.value;setStart(d);if(d&&end<=d)setEnd(addDays(d,1));}}/></label>
+        <label>Saída<input type="date" required value={end} min={start?addDays(start,1):today} max={last} onChange={e=>setEnd(e.target.value)}/></label></div>
         {mode==='rate'&&<label>Diária especial (R$)<input type="number" required name="price" min=".01" max="100000" step=".01"/></label>}
         <small>{nightsBetween(start,end)} noite(s). A data de saída não entra no período. Reservas existentes mantêm o preço.</small>
         <button className="vh-dark" disabled={busy||!nightsBetween(start,end)}>Aplicar ao período</button>
       </form>
-      {locked.map(b=><div key={b.id}><p>{br(b.start)} a {br(b.end)}</p>
-        <button disabled={busy} onClick={()=>call({mode:'release',blockId:b.id})}>Desbloquear noites</button></div>)}
+      {locked.length>0&&<h3>Noites bloqueadas</h3>}
+      {locked.map(b=><div key={b.id} className="vh-blocked"><p>{br(b.start)} a {br(b.end)}</p>
+        <button disabled={busy} onClick={()=>call({mode:'release',blockId:b.id})}>Desbloquear</button></div>)}
     </aside>
   </div>;
 }

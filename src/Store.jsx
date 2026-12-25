@@ -50,7 +50,7 @@ export function Store({ children }) {
       // Sample listings come with the product, so their names follow the language too.
       if (lang !== 'pt')
         next.list = next.list.map((s) =>
-          s.demo && !(next.user && s.owner === next.user.id) ? { ...s, name: tr(s.name), area: tr(s.area) } : s,
+          s.demo && !(next.user && s.owner === next.user.id) ? { ...s, name: tr(s.name), area: tr(s.area), source: { name: s.name, area: s.area } } : s,
         );
       if (seq.current === id) {
         setData(next);

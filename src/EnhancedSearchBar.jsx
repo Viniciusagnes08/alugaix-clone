@@ -8,7 +8,7 @@ import Logo from './Logo';
 import LanguagePicker from './LanguagePicker';
 import { formatDate, readFilters } from './booking';
 
-export default function EnhancedSearchBar({ path, navigate, Link }) {
+export default function EnhancedSearchBar({ path, navigate, Link, work }) {
   const { user, refresh, list: all } = useSite();
   const list = all.filter((s) => !s.paused);
   const [checkout, setCheckout] = useState(false);
@@ -78,7 +78,7 @@ export default function EnhancedSearchBar({ path, navigate, Link }) {
   ];
   return (
     <>
-      <header className="site-header">
+      <header className={'site-header' + (work ? ' work' : '')}>
         <div className="header-inner">
           <Link to="/" navigate={navigate} className="logo" aria-label="Vemora Host, página inicial">
             <Logo />

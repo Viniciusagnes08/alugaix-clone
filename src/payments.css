@@ -19,7 +19,7 @@
 .guest-pay span,
 .pay small {
   margin: 0;
-  color: #62726c;
+  color: #5f6880;
   font-size: 13px;
 }
 .pay .alert-test {
@@ -52,8 +52,8 @@
 }
 .pay .sharebox {
   padding: 12px;
-  border-left: 3px solid #aecabc;
-  background: #f7f9f8;
+  border-left: 3px solid #b9c6e4;
+  background: #f6f8fc;
 }
 .payitem {
   gap: 8px;
@@ -84,7 +84,7 @@
 .pay input,
 .pay select {
   font: inherit;
-  border: 1px solid #dce5e0;
+  border: 1px solid #dfe5f0;
   background: #fff;
   border-radius: 10px;
   padding: 11px 13px;
@@ -141,7 +141,7 @@
 }
 .owner-money {
   margin: 20px 0;
-  border: 1px solid #dae2de;
+  border: 1px solid #dfe5f0;
   border-radius: 13px;
   padding: 18px;
 }
@@ -154,7 +154,7 @@
 }
 .owner-money section {
   padding: 15px 0;
-  border-top: 1px solid #dae2de;
+  border-top: 1px solid #dfe5f0;
 }
 .desk-pay > .box {
   margin-bottom: 16px;
@@ -164,7 +164,7 @@
 }
 .ops .paynav span {
   margin-left: auto;
-  color: #61756a;
+  color: #5f6880;
   font-size: 12px;
 }
 .ops .paynav [aria-current] {
@@ -176,7 +176,7 @@
   gap: 12px;
 }
 .ops .desk-pay .kpis section:first-child {
-  background: #dff2e7;
+  background: #eaeffb;
 }
 .ops .desk-pay input[type='file'] {
   margin: 16px 0;

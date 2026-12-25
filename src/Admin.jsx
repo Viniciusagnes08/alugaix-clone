@@ -155,6 +155,7 @@ function Dashboard({ site, path, navigate }) {
     : key === 'contatos' ? ['usuarios','hospedes','proprietarios'].some(k => site.user.modules.includes(k))
     : site.user.modules.includes(key);
   const visible = pages.filter(([k]) => can(k));
+  const waiting = site.list.filter((s) => s.review).length;
   const [page, title, , Page] = visible.find(([k]) => k === tab) || visible[0];
   const timed = ['inicio', 'reservas', 'ocupacao', 'faturamento', 'financeiro', 'relatorios'].includes(
     page,
@@ -197,6 +198,12 @@ function Dashboard({ site, path, navigate }) {
     open(null);
     document.title = title + ' · Vemora Host';
   }, [page]);
+  useEffect(() => {
+    const saved = new URLSearchParams(path.split('?')[1]).get('salvo');
+    if (!saved) return;
+    setNotice(saved === 'novo' ? 'Anúncio publicado' : 'Anúncio salvo');
+    navigate('/admin?aba=' + page, true);
+  }, [path]);
   useEffect(() => {
     if (notice) {
       const id = setTimeout(() => setNotice(''), 4000);
@@ -245,7 +252,7 @@ function Dashboard({ site, path, navigate }) {
     hospedes: ['Novo hóspede', () => open({ type: 'invite' })],
     proprietarios: ['Novo proprietário', () => open({ type: 'invite' })],
     reservas: ['Nova reserva', () => open({ type: 'booking' })],
-    imoveis: ['Cadastrar imóvel', () => navigate('/anunciar')],
+    imoveis: ['Cadastrar imóvel', () => navigate('/anunciar/novo?de=admin')],
   };
   const context = {
     page,
@@ -308,6 +315,7 @@ function Dashboard({ site, path, navigate }) {
                 <button aria-current={page === k ? 'page' : undefined} onClick={() => go(k)}>
                   <Icon size={18} />
                   {label}
+                  {k === 'imoveis' && waiting > 0 && <span className="count" title="Anúncios aguardando aprovação">{waiting}</span>}
                 </button>
               </React.Fragment>
             ))}

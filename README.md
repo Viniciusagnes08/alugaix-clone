@@ -152,6 +152,15 @@ As fotos internas adicionais dos anúncios de exemplo vêm do [Unsplash](https:/
 
 O mapa usa [OpenStreetMap](https://www.openstreetmap.org/copyright) via Leaflet e exige conexão com a internet para carregar os blocos de mapa.
 
+## Cadastro de imóveis
+
+O anúncio é criado em seis etapas (`/anunciar/novo`) e editado por completo em `/anunciar/editar/<id>`, pelo dono ou pela equipe com o módulo Imóveis.
+
+- São de 5 a 20 fotos. O navegador reduz cada uma antes do envio; o servidor converte para WebP.
+- O rascunho, com as fotos, fica no navegador (IndexedDB) até a publicação.
+- Mudar o endereço de um anúncio aprovado o devolve para análise. Outras edições entram direto e ficam registradas em Atividade.
+- A busca de endereço (`geo.js`) consulta o Nominatim, do OpenStreetMap, no máximo uma vez por segundo e com cache. Se ele falhar, o ponto é marcado no mapa.
+
 ## Idiomas
 
 O site público existe em português, inglês e espanhol. O código continua escrito em português: na montagem, `i18n-plugin.js` encontra cada texto visível e o liga aos dicionários em `src/locales/en.json` e `src/locales/es.json`.

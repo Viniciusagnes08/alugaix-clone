@@ -20,6 +20,7 @@ import { installContact, migrateContact } from './contact.js';
 import sharp from 'sharp';
 import { stays } from './src/data.js';
 import { withSamplePhotos } from './sample-photos.js';
+import { geocoder } from './geo.js';
 import { available, amenities, addDays, quote, todayISO, validDate } from './src/rules.js';
 
 const fail = (message, status = 400) => {
@@ -489,33 +490,110 @@ export function createApi(file, gateway = null, options = {}) {
     next();
   });
   const automations = automation({ api, db, transaction, fail, ...options });
-  api.post(
-    '/listings',
-    rateLimit({ limit: 15, windowMs: 600000 }),
-    express.json({ limit: '18mb' }),
-    async (req, res) => {
-      requireVerified(req.account);
-      const listing = validateListing(req.body);
-      const reviewer = allowed(req.account, 'imoveis');
-      if (!reviewer) listing.review = true;
-      if (!Array.isArray(req.body.photos) || !integer(req.body.photos.length, 1, 10))
-        fail('Escolha de 1 a 10 fotos.');
-      const photos = [];
-      for (const src of req.body.photos) photos.push([randomUUID(), await photo(src)]);
-      listing.photos = photos.map(([key]) => '/api/photos/' + key);
-      listing.image = listing.photos[0];
-      if(gateway?.mode==='sandbox')listing.demo=true;
-      const id = transaction(() => {
-        for (const [key, data] of photos) db.prepare('INSERT INTO photos VALUES(?,?)').run(key, data);
-        db.prepare("UPDATE users SET marketMode='host',host=1 WHERE id=?").run(req.account.id);
-        record(db, req.account.id, 'Imóvel cadastrado', listing.name);
-        return db
-          .prepare('INSERT INTO listings(owner,data,paused) VALUES(?,?,?)')
-          .run(req.account.id, JSON.stringify(listing), reviewer ? 0 : 1).lastInsertRowid;
-      });
-      res.status(201).json({ id, review: !reviewer });
-    },
-  );
+  const findPlace = geocoder({ agent: 'VemoraHost/1.0 (' + (env.NOSTAY_PUBLIC_URL || 'local') + ')', ...options.geo });
+  api.get('/places', rateLimit({ limit: 40, windowMs: 600000 }), async (req, res) => {
+    const query = clean(req.query.q, 150);
+    if (query.length < 3) fail('Escreva a cidade, o bairro ou a rua.');
+    const language = ['pt', 'en', 'es'].includes(req.query.lang) ? req.query.lang : 'pt';
+    try {
+      res.json({ rows: await findPlace(query, language) });
+    } catch {
+      fail('A busca de endereço está indisponível. Marque o ponto no mapa.', 503);
+    }
+  });
+  const photoLimit = [5, 20];
+  const saveListing = [rateLimit({ limit: 30, windowMs: 600000 }), express.json({ limit: '18mb' })];
+  // Photos arrive as uploads or, when editing, as addresses the listing already has.
+  async function readPhotos(list, min, current = []) {
+    if (!Array.isArray(list) || !integer(list.length, min, photoLimit[1]))
+      fail(`Escolha de ${min} a ${photoLimit[1]} fotos.`);
+    const fresh = [],
+      paths = [];
+    for (const src of list) {
+      if (current.includes(src)) {
+        if (!paths.includes(src)) paths.push(src);
+        continue;
+      }
+      const id = randomUUID();
+      fresh.push([id, await photo(src)]);
+      paths.push('/api/photos/' + id);
+    }
+    return { fresh, paths };
+  }
+  const storePhotos = (fresh) => {
+    for (const [key, data] of fresh) db.prepare('INSERT INTO photos VALUES(?,?)').run(key, data);
+  };
+  api.post('/listings', saveListing, async (req, res) => {
+    requireVerified(req.account);
+    const listing = validateListing(req.body);
+    const reviewer = allowed(req.account, 'imoveis');
+    if (!reviewer) listing.review = true;
+    const { fresh, paths } = await readPhotos(req.body.photos, photoLimit[0]);
+    listing.photos = paths;
+    listing.image = paths[0];
+    if (gateway?.mode === 'sandbox') listing.demo = true;
+    const id = transaction(() => {
+      storePhotos(fresh);
+      db.prepare("UPDATE users SET marketMode='host',host=1 WHERE id=?").run(req.account.id);
+      record(db, req.account.id, 'Imóvel cadastrado', listing.name);
+      return db
+        .prepare('INSERT INTO listings(owner,data,paused) VALUES(?,?,?)')
+        .run(req.account.id, JSON.stringify(listing), reviewer ? 0 : 1).lastInsertRowid;
+    });
+    res.status(201).json({ id, review: !reviewer });
+  });
+  api.post('/listings/:id', saveListing, async (req, res) => {
+    const id = Number(req.params.id);
+    const reviewer = allowed(req.account, 'imoveis');
+    const read = () => {
+      const row = Number.isSafeInteger(id) && db.prepare('SELECT * FROM listings WHERE id=?').get(id);
+      if (!row || (row.owner !== req.account.id && !reviewer)) fail('Imóvel não encontrado.', 404);
+      return row;
+    };
+    const before = withSamplePhotos(asStay(read()));
+    const { rates, rating, reviews, ...fields } = validateListing(req.body);
+    const { fresh, paths } = await readPhotos(
+      req.body.photos,
+      Math.min(photoLimit[0], before.photos.length),
+      before.photos,
+    );
+    const review = transaction(() => {
+      // Read again: rates or the approval may have changed while the photos were processed.
+      const row = read(),
+        stay = asStay(row);
+      const booked = db
+        .prepare('SELECT max(guests) AS n FROM bookings WHERE stayId=? AND cancelled=0 AND end>?')
+        .get(id, todayISO()).n;
+      if (booked > fields.guests) fail('Há uma reserva com mais hóspedes que o novo limite.', 409);
+      const moved =
+        fields.city !== stay.city ||
+        Math.abs(fields.lat - stay.lat) > 0.02 ||
+        Math.abs(fields.lng - stay.lng) > 0.02;
+      const data = { ...stay, ...fields, photos: paths, image: paths[0] };
+      delete data.id;
+      // A new address is a different place for the guest, so the team checks it again.
+      const again = moved && !reviewer && !stay.review;
+      if (again) data.review = true;
+      storePhotos(fresh);
+      db.prepare('UPDATE listings SET data=?,paused=? WHERE id=?').run(
+        JSON.stringify(data),
+        again ? 1 : row.paused,
+        id,
+      );
+      for (const old of stay.photos)
+        if (!paths.includes(old) && old.startsWith('/api/photos/'))
+          db.prepare('DELETE FROM photos WHERE id=?').run(old.slice(12));
+      const changes = [
+        moved && 'Localização',
+        JSON.stringify(paths) !== JSON.stringify(before.photos) && 'Fotos',
+        fields.price !== stay.price && 'Diária',
+        (fields.name !== stay.name || fields.description !== stay.description) && 'Textos',
+      ].filter(Boolean);
+      record(db, req.account.id, 'Anúncio editado', fields.name + ' #' + id, changes.join(', '));
+      return !!data.review;
+    });
+    res.json({ id, review });
+  });
   api.post('/listings/:id/calendar', json, (req, res) => {
     const { mode, start, end, price, blockId } = req.body;
     const id = Number(req.params.id);

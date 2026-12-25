@@ -48,7 +48,7 @@
   padding: 18px 24px;
   overflow-wrap: anywhere;
 }
-.today-head { background: #f7f9f8; padding-block: 11px; font-size: 12px; font-weight: 600; color: #56665f; }
+.today-head { background: #f6f8fc; padding-block: 11px; font-size: 12px; font-weight: 600; color: #5f6880; }
 .today-stay { gap: 14px; }
 .today-stay img { width: 72px; height: 62px; object-fit: cover; border-radius: 10px; }
 .today-stay b { display: block; margin-bottom: 4px; font-size: 15px; }

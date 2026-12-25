@@ -24,7 +24,7 @@ import '@fontsource-variable/fraunces/opsz.css';
 import '@fontsource-variable/fraunces/opsz-italic.css';
 import '@fontsource-variable/figtree';
 import { Store, useSite, Like } from './Store';
-import { Listing, Login } from './Account';
+import { Login } from './Account';
 import { money } from './data';
 import { searchURL } from './booking';
 import { todayISO } from './rules';
@@ -41,6 +41,7 @@ import './upgrade.css';
 import './theme.css';
 const Trips = React.lazy(() => import('./Trips'));
 const Host = React.lazy(() => import('./Host'));
+const ListingEditor = React.lazy(() => import('./ListingEditor'));
 const Admin = React.lazy(() => import('./Admin'));
 
 function usePath() {
@@ -50,12 +51,12 @@ function usePath() {
     window.addEventListener('popstate', fn);
     return () => window.removeEventListener('popstate', fn);
   }, []);
-  const navigate = (to) => {
+  const navigate = (to, replace) => {
     // The administration panel is always in Portuguese, so entering or leaving it reloads the page.
     if (crossesInternal(to)) return window.location.assign(to);
-    window.history.pushState({}, '', to);
+    window.history[replace ? 'replaceState' : 'pushState']({}, '', to);
     setPath(to);
-    window.scrollTo(0, 0);
+    if (!replace) window.scrollTo(0, 0);
   };
   return [path, navigate];
 }
@@ -534,7 +535,7 @@ function App() {
   const pathname = path.split('?')[0];
   useEffect(() => {
     const stay = list.find((s) => pathname === '/imovel/' + s.id);
-    document.title = (stay?.name || titles[pathname] || 'Estadias') + ' · Vemora Host';
+    document.title = (stay?.name || titles[pathname] || (pathname.startsWith('/anunciar/editar/') && 'Editar anúncio') || 'Estadias') + ' · Vemora Host';
   }, [pathname]);
   if (pathname === '/admin')
     return (
@@ -542,6 +543,7 @@ function App() {
         <Admin path={path} navigate={navigate} />
       </React.Suspense>
     );
+  const working = /^\/(anfitriao|anunciar)(\/|$)/.test(pathname);
   let page;
   if (pathname === '/') page = <Home navigate={navigate} />;
   else if (pathname === '/buscar')
@@ -555,9 +557,10 @@ function App() {
     page = user ? (
       <Host key={user.id} path={path} navigate={navigate} />
     ) : (
-      <Listing navigate={navigate} />
+      <ListingEditor path="/anunciar/novo" navigate={navigate} />
     );
-  else if (pathname === '/anunciar/novo') page = <Listing navigate={navigate} />;
+  else if (pathname === '/anunciar/novo' || pathname.startsWith('/anunciar/editar/'))
+    page = <ListingEditor key={path} path={path} navigate={navigate} />;
   else if (pathname === '/viajante' || (user && ['/viagens', '/estadia', '/favoritos'].includes(pathname)))
     page = user ? (
       <Trips
@@ -611,11 +614,11 @@ function App() {
       <a className="skip-link" href="#conteudo">
         Pular para o conteúdo
       </a>
-      <EnhancedSearchBar path={path} navigate={navigate} Link={Link} />
+      <EnhancedSearchBar work={working} path={path} navigate={navigate} Link={Link} />
       <div id="conteudo">
         <React.Suspense fallback={<p className="status-bar">Carregando…</p>}>{page}</React.Suspense>
       </div>
-      <Footer navigate={navigate} />
+      {!pathname.startsWith('/anunciar/') && <Footer navigate={navigate} />}
     </>
   );
 }

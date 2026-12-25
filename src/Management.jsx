@@ -178,9 +178,9 @@ export function Properties() {
             </td>
             <td>
               <div className="controls">
-                <button onClick={() => open({ type: 'listing', id: s.id })}>
+                <button className={s.review ? 'primary' : ''} onClick={() => open({ type: 'listing', id: s.id })}>
                   <Pencil size={14} />
-                  Editar
+                  {s.review ? 'Revisar' : 'Editar'}
                 </button>
                 <button onClick={() => open({ type: 'schedule', id: s.id })}>
                   <CalendarDays size={14} />
@@ -511,27 +511,39 @@ function Listing({ stay }) {
   const { data } = useAdmin();
   return (
     <>
+      {stay.review && (
+        <p className="review-hint">
+          <b>Anúncio aguardando aprovação.</b> Confira fotos, endereço, textos e preço antes de publicar.
+        </p>
+      )}
+      <div className="review-photos">
+        {stay.photos.map((src, i) => (
+          <img key={src} src={src} alt={'Foto ' + (i + 1)} loading="lazy" />
+        ))}
+      </div>
+      <p>
+        {stay.area}, {stay.city} · {stay.rooms} quarto(s) · {stay.beds} cama(s) · {stay.baths} banheiro(s)
+        <br />
+        {stay.features.join(' · ') || 'Sem comodidades'}
+        <br />
+        <a
+          target="_blank"
+          rel="noreferrer"
+          href={`https://www.openstreetmap.org/?mlat=${stay.lat}&mlon=${stay.lng}#map=16/${stay.lat}/${stay.lng}`}
+        >
+          Ver localização no mapa
+        </a>
+      </p>
+      <a className="button-link full-edit" href={'/anunciar/editar/' + stay.id + '?de=admin'}>
+        <Pencil size={15} /> Editar fotos, endereço e comodidades
+      </a>
       <label>
         Nome do imóvel
         <input name="name" defaultValue={stay.name} required minLength="2" maxLength="100" />
       </label>
       <label>
-        Proprietário
-        <select name="owner" defaultValue={stay.owner || ''}>
-          {!stay.owner && <option value="">Sem vínculo</option>}
-          {data.people
-            .filter((p) => !p.disabled || p.id === stay.owner)
-            .map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.email}
-              </option>
-            ))}
-        </select>
-      </label>
-      <p>A conta vinculada poderá alterar tarifas e bloquear o calendário.</p>
-      <label>
         Descrição
-        <textarea name="description" defaultValue={stay.description} rows="2" maxLength="2500" />
+        <textarea name="description" defaultValue={stay.description} rows="5" maxLength="2500" />
       </label>
       <div className="controls">
         {[
@@ -553,17 +565,29 @@ function Listing({ stay }) {
           </label>
         ))}
       </div>
-      <label className="check">
-        <input type="checkbox" name="paused" defaultChecked={!!stay.paused} />
-        Pausar novas reservas
+      <label>
+        Proprietário
+        <select name="owner" defaultValue={stay.owner || ''}>
+          {!stay.owner && <option value="">Sem vínculo</option>}
+          {data.people
+            .filter((p) => !p.disabled || p.id === stay.owner)
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {p.email}
+              </option>
+            ))}
+        </select>
       </label>
-      {stay.review && (
-        <p className="review-hint">
-          <b>Anúncio aguardando aprovação.</b> Confira fotos, endereço e preço. Para aprovar e publicar, desmarque
-          “Pausar novas reservas” e salve.
-        </p>
+      <p>A conta vinculada poderá editar o anúncio, alterar tarifas e bloquear o calendário.</p>
+      {!stay.review && (
+        <>
+          <label className="check">
+            <input type="checkbox" name="paused" defaultChecked={!!stay.paused} />
+            Pausar novas reservas
+          </label>
+          <p>A pausa oculta o imóvel das buscas e mantém as reservas existentes.</p>
+        </>
       )}
-      <p>A pausa oculta o imóvel das buscas e mantém as reservas existentes.</p>
     </>
   );
 }
@@ -818,7 +842,8 @@ export function Editor({ type, id, preset }) {
       return send('admin/listings', {
         ...f,
         id,
-        paused: !!f.paused,
+        // Under review, only the approval button publishes; saving keeps it hidden.
+        paused: stays[id].review ? e.nativeEvent.submitter?.value !== 'approve' : !!f.paused,
         price: +f.price,
         cleaning: +f.cleaning,
         guests: +f.guests,
@@ -898,7 +923,15 @@ export function Editor({ type, id, preset }) {
             <button type="button" onClick={close}>
               Voltar
             </button>
-            <button className={type === 'cancel' ? 'danger' : 'primary'} disabled={busy}>
+            {type === 'listing' && stays[id].review && (
+              <button className="primary" value="approve" disabled={busy}>
+                Aprovar e publicar
+              </button>
+            )}
+            <button
+              className={type === 'cancel' ? 'danger' : type === 'listing' && stays[id].review ? '' : 'primary'}
+              disabled={busy}
+            >
               {busy
                 ? 'Salvando…'
                 : type === 'invite'

@@ -78,11 +78,12 @@ test('contas, imóvel, fotos, disputa por datas e persistência', async (t) => {
     features: ['Wi-Fi'],
   };
   await owner('listings', { ...listing, photos: ['data:image/jpeg;base64,AA=='] }, 400);
-  const photos = [1, 2].map(
+  const photos = [1, 2, 3, 4, 5].map(
     (n) =>
       'data:image/jpeg;base64,' +
       readFileSync(new URL('../public/images/stay-' + n + '.jpg', import.meta.url), 'base64'),
   );
+  await owner('listings', { ...listing, photos: photos.slice(0, 4) }, 400);
   const created = await owner('listings', { ...listing, photos }, 201);
   const { id } = created;
   assert.equal(created.review, true);
@@ -96,7 +97,7 @@ test('contas, imóvel, fotos, disputa por datas e persistência', async (t) => {
     .prepare("UPDATE listings SET paused=0,data=json_remove(data,'$.review') WHERE id=?")
     .run(id);
   approval.close();
-  assert.equal(saved.photos.length, 2);
+  assert.equal(saved.photos.length, 5);
   assert.equal(saved.image, saved.photos[0]);
   assert.equal((await fetch(base + saved.image)).headers.get('content-type'), 'image/webp');
   const start = addDays(todayISO(), 45),

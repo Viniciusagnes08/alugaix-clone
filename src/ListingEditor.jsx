@@ -1,0 +1,575 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CircleCheck,
+  CircleDashed,
+  Images,
+  Info,
+  ListChecks,
+  MapPin,
+  Minus,
+  NotebookPen,
+  Plus,
+  Sparkles,
+  Wallet,
+} from 'lucide-react';
+import { loginFor } from './Account';
+import { Amenities, Facts, Gallery, amenityIcon } from './DetailParts';
+import PhotoPicker, { photoMin } from './PhotoPicker';
+import { clearDraft, readDraft, saveDraft } from './drafts';
+import { request, useSite } from './Store';
+import { amenities } from './rules';
+import { money } from './data';
+import { tr } from './i18n';
+import './editor.css';
+
+const LocationPicker = React.lazy(() => import('./LocationPicker'));
+const steps = [
+  ['espaco', 'Seu espaço', NotebookPen],
+  ['local', 'Localização', MapPin],
+  ['fotos', 'Fotos', Images],
+  ['comodidades', 'Comodidades', Sparkles],
+  ['preco', 'Preço', Wallet],
+  ['revisao', 'Revisão', ListChecks],
+];
+const blank = {
+  name: '',
+  description: '',
+  city: '',
+  area: '',
+  guests: 2,
+  rooms: 1,
+  beds: 1,
+  baths: 1,
+  features: [],
+  price: '',
+  cleaning: '',
+  point: null,
+};
+// Accepts 1200, 1.200, 1.200,50 and 1,200.50: only one or two digits at the end are cents.
+export const value = (text) => {
+  const [, whole, cents = ''] = String(text).trim().match(/^(.*?)(?:[.,](\d{1,2}))?$/) || [];
+  const n = Number((whole || '0').replace(/[.,]/g, '') + '.' + (cents || '0'));
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
+};
+
+// What is still missing in each step. An empty answer means the step is done.
+function gaps(form, photos, minimum) {
+  const price = value(form.price),
+    cleaning = value(form.cleaning || 0);
+  return {
+    espaco:
+      form.name.trim().length < 2
+        ? 'Dê um nome ao anúncio.'
+        : form.description.trim().length < 20
+          ? 'Conte um pouco sobre o espaço, em pelo menos 20 letras.'
+          : '',
+    local:
+      form.city.trim().length < 2 || form.area.trim().length < 2
+        ? 'Informe a cidade e o bairro.'
+        : !form.point
+          ? 'Marque o imóvel no mapa.'
+          : '',
+    fotos:
+      photos.length < minimum
+        ? minimum === 1
+          ? 'Adicione pelo menos uma foto.'
+          : `Adicione pelo menos ${minimum} fotos.`
+        : '',
+    comodidades: '',
+    preco:
+      !(price > 0) || price > 100000
+        ? 'Informe o valor da diária.'
+        : !(cleaning >= 0) || cleaning > 100000
+          ? 'Confira a taxa de limpeza.'
+          : '',
+    revisao: '',
+  };
+}
+
+function Stepper({ label, hint, name, form, change, max }) {
+  const n = form[name];
+  return (
+    <div className="ed-step-row" role="group" aria-label={label}>
+      <span>
+        <b>{label}</b>
+        {hint && <small>{hint}</small>}
+      </span>
+      <div>
+        <button type="button" aria-label="Diminuir" disabled={n <= 1} onClick={() => change({ [name]: n - 1 })}>
+          <Minus size={17} />
+        </button>
+        <output aria-live="polite">{n}</output>
+        <button type="button" aria-label="Aumentar" disabled={n >= max} onClick={() => change({ [name]: n + 1 })}>
+          <Plus size={17} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PreviewCard({ form, cover }) {
+  const price = value(form.price);
+  return (
+    <div className="ed-card" aria-hidden="true">
+      <div className="ed-card-photo">{cover ? <img src={cover} alt="" /> : <Images size={30} strokeWidth={1.4} />}</div>
+      <strong>{form.name || 'Nome do anúncio'}</strong>
+      <span>{[form.area, form.city].filter(Boolean).join(', ') || 'Bairro, cidade'}</span>
+      <span>
+        <b>{money(price > 0 ? price : 0)}</b> / noite
+      </span>
+    </div>
+  );
+}
+
+export default function ListingEditor({ path, navigate }) {
+  const { user, list } = useSite();
+  const pathname = path.split('?')[0];
+  const id = Number(pathname.match(/^\/anunciar\/editar\/(\d+)$/)?.[1]) || null;
+  const fromTeam = new URLSearchParams(path.split('?')[1]).get('de') === 'admin';
+  const back = fromTeam ? '/admin?aba=imoveis' : '/anfitriao?aba=imoveis';
+  if (!user)
+    return (
+      <main className="container ed-gate">
+        <h1>Anuncie seu imóvel</h1>
+        <p>Entre ou crie uma conta para cadastrar fotos, valores e localização.</p>
+        <button className="accent-button" onClick={() => navigate(loginFor(path))}>
+          Entrar ou criar conta
+        </button>
+      </main>
+    );
+  const stay = id && list.find((s) => s.id === id && (s.mine || user.modules?.includes('imoveis')));
+  if (id && !stay)
+    return (
+      <main className="container ed-gate">
+        <h1>Anúncio não encontrado</h1>
+        <p>Ele pode ter sido removido ou pertence a outra conta.</p>
+        <button className="accent-button" onClick={() => navigate(back)}>
+          Voltar
+        </button>
+      </main>
+    );
+  return <Editor key={id || 'novo'} {...{ stay, navigate, back, user }} />;
+}
+
+function Editor({ stay, navigate, back, user }) {
+  const { refresh } = useSite();
+  const [form, setForm] = useState(() =>
+    stay
+      ? {
+          ...Object.fromEntries(Object.keys(blank).map((k) => [k, stay[k] ?? blank[k]])),
+          ...stay.source,
+          price: String(stay.price),
+          cleaning: String(stay.cleaning),
+          point: [stay.lat, stay.lng],
+        }
+      : blank,
+  );
+  const [photos, setPhotoList] = useState(() => (stay ? stay.photos.map((url) => ({ url })) : []));
+  const [step, setStep] = useState(0),
+    [dirty, setDirty] = useState(false),
+    [tried, setTried] = useState({}),
+    [ready, setReady] = useState(!!stay),
+    [restored, setRestored] = useState(false),
+    [kept, setKept] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const top = useRef(),
+    sent = useRef(false);
+  const minimum = stay ? Math.min(photoMin, stay.photos.length) : photoMin;
+  const missing = gaps(form, photos, minimum);
+  const [key, title] = steps[step];
+  const change = (part) => {
+    setDirty(true);
+    setForm((f) => ({ ...f, ...part }));
+  };
+  const setPhotos = (next) => {
+    setPhotoList((now) => {
+      const list = typeof next === 'function' ? next(now) : next;
+      if (list.map((p) => p.url).join() !== now.map((p) => p.url).join()) setDirty(true);
+      return list;
+    });
+  };
+  useEffect(() => {
+    if (stay) return;
+    let live = true;
+    readDraft(user.id).then((draft) => {
+      if (!live) return;
+      if (draft?.form) {
+        setForm({ ...blank, ...draft.form });
+        setPhotoList(draft.photos || []);
+        setStep(Math.min(draft.step || 0, steps.length - 1));
+        setRestored(true);
+      }
+      setReady(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (stay || !dirty || !ready) return;
+    const timer = setTimeout(async () => {
+      if (sent.current) return;
+      setKept((await saveDraft(user.id, { form, photos, step })) !== undefined);
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [form, photos, step, dirty, ready]);
+  // A new listing is kept as a draft; edits are not, so leaving needs a warning.
+  useEffect(() => {
+    if (!stay || !dirty) return;
+    const warn = (e) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  function show(i) {
+    setStep(i);
+    setRestored(false);
+    setError('');
+    window.scrollTo({ top: 0 });
+    top.current?.focus({ preventScroll: true });
+  }
+  function next() {
+    setTried((t) => ({ ...t, [key]: true }));
+    if (missing[key]) return;
+    show(step + 1);
+  }
+  function leave() {
+    if (stay && dirty && !window.confirm('Sair sem salvar as alterações?')) return;
+    navigate(back);
+  }
+  async function restart() {
+    if (!window.confirm('Apagar este rascunho e começar do zero?')) return;
+    await clearDraft(user.id);
+    setForm(blank);
+    setPhotoList([]);
+    setDirty(false);
+    setRestored(false);
+    setKept(false);
+    setTried({});
+    show(0);
+  }
+  async function save() {
+    const first = steps.findIndex(([k]) => missing[k]);
+    if (first >= 0) {
+      setTried(Object.fromEntries(steps.map(([k]) => [k, true])));
+      return show(first);
+    }
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    const { point, ...rest } = form;
+    try {
+      const done = await request(stay ? 'listings/' + stay.id : 'listings', {
+        ...rest,
+        price: value(form.price),
+        cleaning: value(form.cleaning || 0),
+        photos: photos.map((p) => p.url),
+        lat: point[0],
+        lng: point[1],
+      });
+      sent.current = true;
+      if (!stay) await clearDraft(user.id);
+      setDirty(false);
+      await refresh();
+      navigate(back + '&salvo=' + (done.review ? 'analise' : stay ? 'edicao' : 'novo'));
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  }
+  if (!ready) return <p className="status-bar">Carregando…</p>;
+  const preview = { ...form, id: stay?.id, photos: photos.map((p) => p.url), name: form.name || 'Nome do anúncio' };
+  const moved =
+    stay &&
+    !stay.review &&
+    !user.modules?.includes('imoveis') &&
+    form.point &&
+    (form.city.trim() !== stay.city ||
+      Math.abs(form.point[0] - stay.lat) > 0.02 ||
+      Math.abs(form.point[1] - stay.lng) > 0.02);
+  const alert = tried[key] && missing[key];
+  const total = value(form.price) * 3 + value(form.cleaning || 0);
+  const tips = [
+    [photos.length >= photoMin, 'Pelo menos 5 fotos'],
+    [form.description.trim().length >= 200, 'Descrição com mais de 200 letras'],
+    [form.features.length >= 4, 'Quatro comodidades ou mais'],
+    [form.name.trim().length >= 15, 'Nome que descreve o lugar'],
+  ];
+  return (
+    <main className="ed container">
+      <header className="ed-top">
+        <button type="button" className="ed-back" onClick={leave}>
+          <ArrowLeft size={17} /> Voltar ao painel
+        </button>
+        {!stay && kept && (
+          <span className="ed-kept" role="status">
+            <Check size={15} /> Rascunho salvo neste navegador
+          </span>
+        )}
+        <h1>{stay ? 'Editar anúncio' : 'Novo anúncio'}</h1>
+      </header>
+      <div className="ed-grid">
+        <nav className="ed-nav" aria-label="Etapas do anúncio">
+          <p className="ed-progress">
+            Etapa {step + 1} de {steps.length} · <b>{title}</b>
+          </p>
+          <ol>
+            {steps.map(([k, label, Icon], i) => {
+              const done = k !== 'revisao' && (stay || k !== 'comodidades' || form.features.length > 0) && !missing[k];
+              return (
+                <li key={k}>
+                  <button
+                    type="button"
+                    aria-current={i === step ? 'step' : undefined}
+                    className={(done ? 'done ' : '') + (tried[k] && missing[k] ? 'gap' : '')}
+                    onClick={() => show(i)}
+                  >
+                    <i>{done ? <Check size={16} /> : <Icon size={16} />}</i>
+                    <span>{label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+        <section className="ed-main" ref={top} tabIndex={-1} aria-label={title}>
+          {restored && (
+            <p className="ed-note">
+              <Info size={17} aria-hidden="true" />
+              <span>Continuamos de onde você parou.</span>
+              <button type="button" onClick={restart}>
+                Começar do zero
+              </button>
+            </p>
+          )}
+          {key === 'espaco' && (
+            <>
+              <h2>Conte sobre o seu espaço</h2>
+              <p className="ed-lead">É o que o viajante lê primeiro. Escreva como se estivesse recebendo alguém.</p>
+              <label>
+                <span>
+                  Nome do anúncio <small>{form.name.length}/100</small>
+                </span>
+                <input
+                  value={form.name}
+                  maxLength={100}
+                  placeholder="Ex.: Casa com jardim a 5 minutos da praia"
+                  onChange={(e) => change({ name: e.target.value })}
+                />
+              </label>
+              <label>
+                <span>
+                  Descrição <small>{form.description.length}/2500</small>
+                </span>
+                <textarea
+                  value={form.description}
+                  maxLength={2500}
+                  rows={8}
+                  placeholder="O que torna o lugar especial? Como são os ambientes? O que há por perto?"
+                  onChange={(e) => change({ description: e.target.value })}
+                />
+              </label>
+              <div className="ed-steppers">
+                <Stepper label="Hóspedes" hint="Capacidade máxima" name="guests" max={16} {...{ form, change }} />
+                <Stepper label="Quartos" name="rooms" max={40} {...{ form, change }} />
+                <Stepper label="Camas" name="beds" max={40} {...{ form, change }} />
+                <Stepper label="Banheiros" name="baths" max={40} {...{ form, change }} />
+              </div>
+            </>
+          )}
+          {key === 'local' && (
+            <>
+              <h2>Onde fica?</h2>
+              <p className="ed-lead">O viajante vê só a região aproximada. O endereço completo você combina depois da reserva.</p>
+              <React.Suspense fallback={<div className="pick-map loading">Carregando mapa…</div>}>
+                <LocationPicker
+                  point={form.point}
+                  setPoint={(point) => change({ point })}
+                  hint={[form.area, form.city].filter(Boolean).join(', ')}
+                  onPlace={(row) =>
+                    change({ city: row.city || form.city, area: row.area || (row.city === form.city ? form.area : '') })
+                  }
+                />
+              </React.Suspense>
+              <div className="ed-pair">
+                <label>
+                  <span>Cidade</span>
+                  <input value={form.city} maxLength={100} onChange={(e) => change({ city: e.target.value })} />
+                </label>
+                <label>
+                  <span>Bairro ou região</span>
+                  <input value={form.area} maxLength={100} onChange={(e) => change({ area: e.target.value })} />
+                </label>
+              </div>
+              {moved && (
+                <p className="ed-note warn">
+                  <Info size={17} aria-hidden="true" />
+                  <span>Mudar o endereço envia o anúncio para nova análise. Ele sai das buscas até a equipe aprovar.</span>
+                </p>
+              )}
+            </>
+          )}
+          {key === 'fotos' && (
+            <>
+              <h2>Mostre o lugar</h2>
+              <p className="ed-lead">Fotos deitadas, com luz do dia. Inclua sala, cozinha, cada quarto e o banheiro.</p>
+              <PhotoPicker photos={photos} setPhotos={setPhotos} />
+            </>
+          )}
+          {key === 'comodidades' && (
+            <>
+              <h2>O que o lugar oferece?</h2>
+              <p className="ed-lead">Marque só o que o hóspede encontra ao chegar.</p>
+              <div className="ed-amenities">
+                {amenities.map((x) => {
+                  const Icon = amenityIcon(x);
+                  const on = form.features.includes(x);
+                  return (
+                    <button
+                      type="button"
+                      key={x}
+                      aria-pressed={on}
+                      onClick={() =>
+                        change({ features: amenities.filter((y) => (y === x ? !on : form.features.includes(y))) })
+                      }
+                    >
+                      <Icon size={24} strokeWidth={1.6} aria-hidden="true" />
+                      {tr(x)}
+                      {on && <Check size={16} className="tick" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {key === 'preco' && (
+            <>
+              <h2>Quanto custa ficar aí?</h2>
+              <p className="ed-lead">Você muda quando quiser e pode definir valores especiais por data no calendário.</p>
+              <div className="ed-pair ed-money">
+                <label>
+                  <span>Diária</span>
+                  <div>
+                    <i>R$</i>
+                    <input
+                      inputMode="decimal"
+                      value={form.price}
+                      placeholder="0,00"
+                      onChange={(e) => change({ price: e.target.value.replace(/[^\d.,]/g, '').slice(0, 10) })}
+                    />
+                  </div>
+                </label>
+                <label>
+                  <span>Taxa de limpeza por estadia</span>
+                  <div>
+                    <i>R$</i>
+                    <input
+                      inputMode="decimal"
+                      value={form.cleaning}
+                      placeholder="0,00"
+                      onChange={(e) => change({ cleaning: e.target.value.replace(/[^\d.,]/g, '').slice(0, 9) })}
+                    />
+                  </div>
+                </label>
+              </div>
+              {value(form.price) > 0 && total > 0 && (
+                <dl className="ed-bill">
+                  <div>
+                    <dt>{money(value(form.price))} × 3 noites</dt>
+                    <dd>{money(value(form.price) * 3)}</dd>
+                  </div>
+                  <div>
+                    <dt>Limpeza</dt>
+                    <dd>{money(value(form.cleaning || 0))}</dd>
+                  </div>
+                  <div>
+                    <dt>O viajante paga por 3 noites</dt>
+                    <dd>{money(total)}</dd>
+                  </div>
+                </dl>
+              )}
+              {stay && <p className="hint">Reservas já feitas mantêm os valores originais.</p>}
+            </>
+          )}
+          {key === 'revisao' && (
+            <>
+              <h2>{stay ? 'Confira e salve' : 'Tudo certo para enviar?'}</h2>
+              <p className="ed-lead">É assim que o viajante vai ver o anúncio.</p>
+              {steps.some(([k]) => missing[k]) && (
+                <ul className="ed-missing">
+                  {steps.map(
+                    ([k], i) =>
+                      missing[k] && (
+                        <li key={k}>
+                          <button type="button" onClick={() => show(i)}>
+                            {missing[k]} <ArrowRight size={15} />
+                          </button>
+                        </li>
+                      ),
+                  )}
+                </ul>
+              )}
+              <article className="ed-preview">
+                <h3>{preview.name}</h3>
+                <p>{[form.area, form.city].filter(Boolean).join(', ')}</p>
+                {photos.length > 0 && <Gallery stay={preview} />}
+                <Facts stay={preview} />
+                <p className="ed-description">{form.description}</p>
+                {form.features.length > 0 && <Amenities stay={preview} all={amenities} />}
+              </article>
+            </>
+          )}
+        </section>
+        <aside className="ed-side">
+          <small className="ed-side-title">Prévia na busca</small>
+          <PreviewCard form={form} cover={photos[0]?.url} />
+          <small className="ed-side-title">Anúncios completos convencem mais</small>
+          <ul className="ed-tips">
+            {tips.map(([done, text]) => (
+              <li key={text} className={done ? 'done' : ''}>
+                {done ? <CircleCheck size={17} /> : <CircleDashed size={17} />} {text}
+              </li>
+            ))}
+          </ul>
+        </aside>
+      </div>
+      <footer className="ed-bar">
+        {(alert || error) && (
+          <p className="ed-alert" role="alert">
+            {error || missing[key]}
+          </p>
+        )}
+        <div>
+          <button type="button" disabled={!step || busy} onClick={() => show(step - 1)}>
+            <ArrowLeft size={17} /> Anterior
+          </button>
+          <span>
+            {stay && step < steps.length - 1 && (
+              <button type="button" className={dirty ? 'strong' : ''} disabled={!dirty || busy} onClick={save}>
+                {busy ? 'Salvando…' : 'Salvar alterações'}
+              </button>
+            )}
+            {step < steps.length - 1 ? (
+              <button type="button" className={stay ? '' : 'strong'} disabled={busy} onClick={stay ? () => show(step + 1) : next}>
+                {stay ? 'Próxima' : 'Continuar'} <ArrowRight size={17} />
+              </button>
+            ) : (
+              <button type="button" className="strong" disabled={busy || (stay && !dirty)} onClick={save}>
+                {busy
+                  ? 'Enviando…'
+                  : stay
+                    ? 'Salvar alterações'
+                    : user.modules?.includes('imoveis')
+                      ? 'Publicar anúncio'
+                      : 'Enviar para análise'}
+              </button>
+            )}
+          </span>
+        </div>
+      </footer>
+    </main>
+  );
+}
