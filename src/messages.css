@@ -28,7 +28,7 @@
   font-size: 14px;
   font-weight: 600;
   padding: 11px 14px;
-  color: #143e34;
+  color: #152341;
   background: #fff;
   border-radius: 12px;
   border: 1px solid #d9e4df;
@@ -39,7 +39,7 @@
   background: #f0f7f4;
 }
 .guest-center > button strong {
-  background: #135947;
+  background: #172c5b;
   color: white;
   border-radius: 18px;
   padding: 2px 7px;
@@ -51,7 +51,7 @@
 }
 .trip-extras span {
   font-size: 14px;
-  color: #16604b;
+  color: #193063;
   font-weight: 600;
 }
 .trip-card {
@@ -71,7 +71,7 @@
 .guest-sheet form input[type='checkbox'] {
   width: 17px;
   height: 17px;
-  accent-color: #11664f;
+  accent-color: #193164;
 }
 .guest-sheet form .field {
   display: grid;
@@ -118,7 +118,7 @@
   height: 8px;
   margin-right: 7px;
   border-radius: 50%;
-  background: #138568;
+  background: #203e80;
 }
 .guest-sheet .guide-copy,
 .guest-sheet .note p,
@@ -139,7 +139,7 @@
   padding: 10px 3px;
 }
 .guest-sheet .score-buttons button[aria-pressed='true'] {
-  border-color: #136150;
+  border-color: #183061;
   background: #eff7f3;
 }
 .auto-panel .flow-row {
@@ -158,7 +158,7 @@
 .auto-panel .channel-tags span {
   font-size: 12px;
   gap: 5px;
-  color: #46665e;
+  color: #4a546b;
 }
 .auto-panel .feedback-row,
 .auto-panel .queue-top {
@@ -231,7 +231,7 @@
 .ops .sample {
   padding: 15px 18px;
   background: #f0f6f4;
-  color: #203c34;
+  color: #222b3f;
   border-radius: 12px;
   margin: 18px 0;
 }

@@ -11,7 +11,7 @@
 .ops .profile-body form { border-top:1px solid var(--line); padding-top:16px; margin:0; }
 .ops .profile-body select { flex:1; min-width:0; }
 .ops .profile-tags { display:flex; gap:6px; flex-wrap:wrap; }
-.ops .profile-tags span { padding:4px 9px; background:#eef3f1; color:#12483b; font-size:13px; border-radius:6px; }
+.ops .profile-tags span { padding:4px 9px; background:#fcfcfd; color:#13254c; font-size:13px; border-radius:6px; }
 .ops .module-picker { border: 1px solid var(--line); padding: 14px; border-radius: 10px; min-width: 0; }
 .ops .module-picker legend { font-weight: 700; }
 .ops .module-picker p { font-size: 13px; color: var(--mute); }
@@ -29,9 +29,9 @@
 }
 .ops .access-tabs b { font-variant-numeric: tabular-nums; }
 .ops {
-  --ink: #162622;
+  --ink: #171c28;
   --line: #e1e6e4;
-  --green: #096952;
+  --green: #182f60;
   --mute: #66756f;
   color: var(--ink);
   font-size: 14px;
@@ -86,13 +86,13 @@
   background: #eef4f1;
 }
 .ops button.primary {
-  background: #11664f;
+  background: #193164;
   color: #fff;
   border-color: transparent;
   padding: 10px 15px;
 }
 .ops button.primary:hover {
-  background: #084b3a;
+  background: #112246;
 }
 .ops .danger {
   color: #ac3124;
@@ -201,7 +201,7 @@
   overflow-wrap: anywhere;
 }
 .ops .rail {
-  background: #112d28;
+  background: #121b2f;
   color: #e9f2ee;
   position: fixed;
   inset: 0 auto 0 0;
@@ -242,7 +242,7 @@
 }
 .ops .rail button[aria-current] {
   background: #cff0da;
-  color: #102f28;
+  color: #111b31;
   font-weight: 700;
 }
 .ops .rail nav {
@@ -281,7 +281,7 @@
   border-radius: 50%;
   width: 34px;
   height: 34px;
-  background: #366055;
+  background: #394765;
   text-transform: uppercase;
 }
 .ops .desk {
@@ -358,7 +358,7 @@
   overflow-wrap: anywhere;
 }
 .ops .kpis button:hover {
-  border-color: #6a9d8e;
+  border-color: #7281a2;
 }
 .ops .kpis strong {
   font-size: clamp(21px, 1.95vw, 34px);
@@ -406,7 +406,7 @@
   height: 10px;
   display: block;
   border-radius: 3px;
-  background: #158269;
+  background: #203e7f;
 }
 .ops .plot {
   display: flex;
@@ -426,11 +426,11 @@
   border-radius: 4px;
 }
 .ops .plot button.picked {
-  outline: 2px solid #457861;
+  outline: 2px solid #48597e;
   outline-offset: 1px;
 }
 .ops .plot i {
-  background: #158269;
+  background: #203e7f;
   width: 100%;
   border-radius: 3px;
 }
@@ -603,7 +603,7 @@
   color: #587166;
 }
 .ops .timeline td:not(:first-child) .taken {
-  background: #158269;
+  background: #203e7f;
   color: white;
 }
 .ops .timeline td:not(:first-child) .locked {
@@ -625,7 +625,7 @@
 }
 .ops .toast {
   color: white;
-  background: #10382e;
+  background: #111e3b;
   position: fixed;
   bottom: 22px;
   left: 50%;

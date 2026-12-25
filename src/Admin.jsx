@@ -1,3 +1,4 @@
+import Logo from './Logo';
 import { Automation } from './Automation';
 import Today from './Today';
 import { ClipboardList, Workflow } from 'lucide-react';
@@ -82,7 +83,7 @@ function Gate({ user, refresh, navigate, path }) {
     <main className="ops gate">
       <div className="gatebox">
         <a href="/" className="wordmark">
-          Vemora <i>Host</i>
+          <Logo height={28} />
         </a>
         <LockKeyhole size={30} />
         <h1>Área administrativa</h1>
@@ -293,7 +294,7 @@ function Dashboard({ site, path, navigate }) {
         <aside className="rail">
           <div className="brandline">
             <a className="wordmark" href="/">
-              Vemora <i>Host</i>
+              <Logo height={28} />
             </a>
             <button className="compact" onClick={() => setShow(false)} aria-label="Fechar menu">
               <X />

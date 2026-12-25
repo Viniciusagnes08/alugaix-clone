@@ -160,7 +160,7 @@ function Footer({ navigate }) {
       <div className="footer-main">
         <div className="foot-brand">
           <Link to="/" navigate={navigate} className="logo" aria-label="Vemora Host, página inicial">
-            <Logo size={34} />
+            <Logo height={34} />
           </Link>
           <p>Aluguel por temporada com conversa direta com o anfitrião, reserva confirmada na hora e tudo organizado na sua conta.</p>
         </div>

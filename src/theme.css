@@ -13,12 +13,13 @@
   --surface: #ffffff;
   --sand: #f4ede2;
   --sand-2: #efe5d6;
-  --brand: #c2502e;
-  --brand-ink: #a3401f;
-  --brand-soft: #fbeee7;
-  --lake: #1f4a44;
-  --lake-2: #2b6159;
-  --lake-soft: #e7f0ed;
+  --brand: #c9481a;
+  --brand-ink: #a63a12;
+  --brand-soft: #fdeee6;
+  --sun: #f26b3a;
+  --lake: #14264f;
+  --lake-2: #2a4583;
+  --lake-soft: #e8edf7;
   --ok: #2c7a57;
   --ok-soft: #e6f3ec;
   --warn: #9a5b00;
@@ -177,7 +178,7 @@ h3,
   background: var(--brand);
   color: #fff;
   border: 0;
-  box-shadow: 0 8px 20px -10px rgb(194 80 46 / 0.8);
+  box-shadow: 0 8px 20px -10px rgb(201 72 26 / 0.8);
 }
 .accent-button:hover {
   background: var(--brand-ink);
@@ -359,26 +360,12 @@ label.check input {
   font-size: inherit;
   text-decoration: none;
 }
-.brand-lockup {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-.vh-mark {
+.vh-logo {
+  display: block;
   flex: none;
-  border-radius: 10px;
-  box-shadow: 0 4px 12px -6px rgb(194 80 46 / 0.9);
-}
-.brand-word {
-  font: 600 25px/1 var(--font-display);
-  letter-spacing: -0.03em;
-  color: var(--ink);
-  white-space: nowrap;
-}
-.brand-word i {
-  font-style: italic;
-  font-weight: 420;
-  color: var(--brand);
+  height: var(--logo-h, 30px);
+  width: auto;
+  color: var(--lake);
 }
 .search-wrap {
   max-width: 720px;
@@ -951,7 +938,7 @@ label.check input {
   height: 640px;
   right: -180px;
   top: -260px;
-  background: radial-gradient(circle, rgb(194 80 46 / 0.35), transparent 65%);
+  background: radial-gradient(circle, rgb(201 72 26 / 0.35), transparent 65%);
 }
 .host-band-inner {
   position: relative;
@@ -962,7 +949,7 @@ label.check input {
   padding-block: clamp(52px, 7vw, 96px);
 }
 .host-band .eyebrow-text {
-  color: #f0b49d;
+  color: #ffb08c;
 }
 .host-band h2 {
   color: #fffaf2;
@@ -971,7 +958,7 @@ label.check input {
   margin: 12px 0 18px;
 }
 .host-band h2 em {
-  color: #f0b49d;
+  color: #ffb08c;
 }
 .host-band p {
   color: #d5ddd9;
@@ -1010,7 +997,7 @@ label.check input {
   border: 1px solid rgb(255 255 255 / 0.1);
 }
 .band-list svg {
-  color: #f0b49d;
+  color: #ffb08c;
   flex: none;
   margin-top: 2px;
 }
@@ -1433,18 +1420,16 @@ label.check input {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgb(31 74 68 / 0.1), rgb(20 30 28 / 0.82));
+  background: linear-gradient(180deg, rgb(20 38 79 / 0.1), rgb(13 24 52 / 0.82));
 }
 .auth-art div {
   position: relative;
   z-index: 1;
   padding: 34px;
 }
-.auth-art .brand-word {
-  color: white;
-}
-.auth-art .brand-word i {
-  color: #f0b49d;
+.auth-art .vh-logo {
+  --sun: #ff8a55;
+  color: #fffaf2;
 }
 .auth-page .auth-art p {
   color: #fff8ef;
@@ -1860,12 +1845,8 @@ td.wrap {
   .site-header {
     height: auto;
   }
-  .brand-word {
-    font-size: 22px;
-  }
-  .vh-mark {
-    width: 28px;
-    height: 28px;
+  .site-header .vh-logo {
+    height: 25px;
   }
   .mobile-search-trigger {
     border-color: var(--line);
@@ -1948,16 +1929,9 @@ td.wrap {
 
 /* Admin wordmark */
 .ops a.wordmark {
-  font: 600 26px/1.2 var(--font-display);
-  letter-spacing: -0.03em;
-  white-space: nowrap;
   text-decoration: none;
 }
-.ops a.wordmark i {
-  font-style: italic;
-  font-weight: 420;
-  color: #f0b49d;
-}
-.ops .gatebox a.wordmark i {
-  color: var(--brand);
+.ops .rail .vh-logo {
+  --sun: #ff8a55;
+  color: #fffaf2;
 }

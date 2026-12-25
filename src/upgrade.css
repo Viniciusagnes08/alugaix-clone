@@ -11,7 +11,7 @@ button:disabled {
 button:focus-visible,
 a:focus-visible,
 select:focus-visible {
-  outline: 3px solid #00786e;
+  outline: 3px solid #193165;
   outline-offset: 3px;
 }
 .initial,

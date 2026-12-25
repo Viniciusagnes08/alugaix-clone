@@ -204,7 +204,7 @@ function AuthShell({ children }) {
         <aside className="auth-art" aria-hidden="true">
           {art && <img src={art.image} alt="" />}
           <div>
-            <Logo size={32} />
+            <Logo height={34} />
             <p>Estadias por temporada com reserva confirmada na hora e conversa direta com o anfitrião.</p>
           </div>
         </aside>

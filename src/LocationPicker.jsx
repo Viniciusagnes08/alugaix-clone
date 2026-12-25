@@ -14,7 +14,7 @@ export default function Location({ point, setPoint }) {
     map.on('click', (e) => {
       const coords = [+e.latlng.lat.toFixed(3), +e.latlng.wrap().lng.toFixed(3)];
       if (pin) pin.setLatLng(coords);
-      else pin = L.circleMarker(coords, { color: '#c2502e', fillOpacity: 1 }).addTo(map);
+      else pin = L.circleMarker(coords, { color: '#c9481a', fillOpacity: 1 }).addTo(map);
       setPoint(coords);
     });
     return () => map.remove();

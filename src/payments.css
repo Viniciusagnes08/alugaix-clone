@@ -40,14 +40,14 @@
 }
 .pay-bal {
   background: #ecf6f0;
-  color: #405c51;
+  color: #434d61;
   padding: 16px;
   border-radius: 14px;
   font-size: 12px;
 }
 .pay-bal b {
   display: block;
-  color: #134d3d;
+  color: #142751;
   font-size: 16px;
 }
 .pay .sharebox {
@@ -89,7 +89,7 @@
   border-radius: 10px;
   padding: 11px 13px;
   min-width: 0;
-  color: #17372f;
+  color: #18233a;
 }
 .pay button,
 .guest-pay > button,
@@ -105,7 +105,7 @@
 .pay .paygo,
 .guest-pay > button,
 .pay a {
-  background: #105c4c;
+  background: #172c5b;
   color: white;
   border-color: transparent;
 }
@@ -115,8 +115,8 @@
 }
 .pay button[aria-pressed='true'] {
   background: #e8f6ed;
-  border-color: #105c4c;
-  color: #125341;
+  border-color: #172c5b;
+  color: #152955;
 }
 .pay label,
 .pay form {
@@ -169,7 +169,7 @@
 }
 .ops .paynav [aria-current] {
   color: white;
-  background: #103b32;
+  background: #111f3e;
 }
 .ops .desk-pay .kpis section {
   display: grid;
@@ -233,7 +233,7 @@
   }
 }
 .pay-sheet .pay .paygo {
-  background: #105c4c;
+  background: #172c5b;
   color: white;
 }
 .pay-sheet .pay form input,
@@ -244,7 +244,7 @@
   white-space: normal;
 }
 .pay-sheet header button {
-  color: #152b26;
+  color: #161d2d;
 }
 .pay-sheet .pay p {
   margin: 0;
@@ -252,7 +252,7 @@
 .pay-sheet .pay button[aria-pressed='false'] {
   background: white;
   border-color: #ccd6d3;
-  color: #294239;
+  color: #2b3345;
 }
 .pay-sheet .pay form,
 .pay-sheet .pay .payitem {
@@ -262,7 +262,7 @@
   min-width: 0;
 }
 
-.pay-sheet .pay form input[type=checkbox],.desk-pay .controls input[type=checkbox]{width:18px;height:18px;accent-color:#105c4c}
+.pay-sheet .pay form input[type=checkbox],.desk-pay .controls input[type=checkbox]{width:18px;height:18px;accent-color:#172c5b}
 .pay-sheet .pay label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px}
 .pay-sheet .pay .pixarea img{width:100%;max-width:280px;height:auto}
 .pay-sheet .pay .payitem small,.desk-pay .box button{overflow-wrap:anywhere}
