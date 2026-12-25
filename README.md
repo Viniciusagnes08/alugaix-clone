@@ -148,6 +148,8 @@ Publique sempre a partir de um commit da `main` com `npm test` e `npm run build`
 
 As fotografias foram obtidas no [Pexels](https://www.pexels.com/license/), em páginas marcadas como gratuitas para uso. Os identificadores de origem são `19650953`, `18470967`, `6764827`, `11296221`, `19277901`, `6186821`, `7147291` e `7534275`. Não são imagens do Alugaix e não representam os imóveis fictícios.
 
+As fotos internas adicionais dos anúncios de exemplo vêm do [Unsplash](https://unsplash.com/license) (licença gratuita). Elas não ficam no Git: rode `npm run photos` antes de `npm run build` para baixá-las em `public/images/exemplos`. Sem elas, cada exemplo mostra só a foto de capa. A lista está em `sample-photos.js`; as páginas de origem são `https://unsplash.com/photos/<id>`, com os identificadores `98h8i2twi2U`, `xLEQEF3cC1s`, `f_mWO1Spf4w`, `x6JROi1m_a0`, `3VcUCMoIO7k`, `LbVRBeF8aRU`, `0jmXOqUhpTQ`, `Dk_o7KQyGkI`, `4LngtXlsjJs`, `Q4sZJNMKDuw`, `i9Lp1hd5M-c`, `q-LqibnwN8Y`, `9vvp_nuVaJk`, `ImHGMkJ_Mvg`, `mVLMZiILyxM`, `lXHnEe5AGVo`, `kUd6KkVfbCY`, `Wj6oZNCAzs4`, `IPyaYDuC39g`, `Sh22mtTd2GA`, `21xbUDIN8ao`, `SWSY0NEicIs`, `eydz_xlc8VY`, `MP0bgaS_d1c`, `7wEy-0AHgeQ`, `hYexJa2IrVo`, `qbhF5gOzhVU`, `dEuvqNbwRuw`, `9nOCQu7CqLk`.
+
 O mapa usa [OpenStreetMap](https://www.openstreetmap.org/copyright) via Leaflet e exige conexão com a internet para carregar os blocos de mapa.
 
 ## Idiomas

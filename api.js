@@ -19,6 +19,7 @@ import { installAccount } from './account.js';
 import { installContact, migrateContact } from './contact.js';
 import sharp from 'sharp';
 import { stays } from './src/data.js';
+import { withSamplePhotos } from './sample-photos.js';
 import { available, amenities, addDays, quote, todayISO, validDate } from './src/rules.js';
 
 const fail = (message, status = 400) => {
@@ -216,7 +217,7 @@ export function createApi(file, gateway = null, options = {}) {
       .all()
       .filter((row) => !JSON.parse(row.data).review || row.owner === user?.id || allowed(user, 'imoveis'))
       .map((row) => {
-        const stay = asStay(row);
+        const stay = withSamplePhotos(asStay(row));
         const real = scores[row.id];
         // Demo listings keep illustrative scores; real listings show only guest reviews.
         if (!stay.demo) Object.assign(stay, { rating: real?.avg || 0, reviews: real?.n || 0 });

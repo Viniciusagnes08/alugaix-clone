@@ -2105,6 +2105,14 @@ td.wrap {
 :is(.shots-3, .shots-4, .shots-5) button:first-child {
   grid-row: span 2;
 }
+.shots-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.one-photo .shots-note {
+  margin: -14px 0 26px;
+}
 .shots-count {
   display: none;
 }

@@ -47,6 +47,7 @@ export function Gallery({ stay }) {
     return () => window.removeEventListener('keydown', key);
   }, [index]);
   return (
+    <>
     <section id="fotos" className="shots-wrap">
       <div
         className={'shots shots-' + Math.min(n, 5)}
@@ -100,6 +101,10 @@ export function Gallery({ stay }) {
         </Modal>
       )}
     </section>
+      {photos[0].startsWith('/images/') && (
+        <p className="shots-note">Fotos ilustrativas de banco de imagens.</p>
+      )}
+    </>
   );
 }
 

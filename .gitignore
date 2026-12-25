@@ -4,3 +4,4 @@ dist
 *.log
 *.sqlite*
 data/
+public/images/exemplos/
