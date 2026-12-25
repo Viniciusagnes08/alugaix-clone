@@ -136,11 +136,11 @@ export function Privacy({ navigate, Link }) {
     ],
     [
       'Com quem compartilhamos',
-      'O anfitrião vê o necessário para receber você. O servidor de e-mail e a Meta, dona do WhatsApp, recebem o endereço ou número e a mensagem. Ofertas só chegam a quem pediu. Calendários compartilhados mostram apenas datas indisponíveis. Fotos e textos dos anúncios são públicos. O mapa e a busca de endereço usam OpenStreetMap, que recebe só o texto pesquisado. No Pix com confirmação automática, o PicPay recebe seu nome, e-mail, documento e endereço de internet; o documento não fica guardado aqui. No cartão, quando disponível, a Stripe recebe seu e-mail e os dados do cartão, que não passam por aqui.',
+      'O anfitrião vê o necessário para receber você. O servidor de e-mail e a Meta, dona do WhatsApp, recebem o endereço ou número e a mensagem. Ofertas só chegam a quem pediu. Calendários compartilhados mostram apenas datas indisponíveis. Fotos e textos dos anúncios são públicos. O mapa e a busca de endereço usam OpenStreetMap, que recebe só o texto pesquisado. No Pix com confirmação automática, o PicPay recebe seu nome, e-mail, documento e endereço de internet; o documento não fica guardado aqui. No cartão, quando disponível, a Stripe recebe seu e-mail e os dados do cartão, que não passam por aqui. O texto da sua avaliação é público, com seu primeiro nome e o mês da estadia; o recado para a equipe não.',
     ],
     [
       'Neste navegador',
-      'Simulações de reserva e favoritos de quem ainda não entrou ficam apenas neste navegador.',
+      'Simulações de reserva e favoritos de quem ainda não entrou ficam apenas neste navegador. Se você ligar as notificações, guardamos o endereço que o navegador cria para este aparelho, e a mensagem passa cifrada pelo serviço dele (Google, Apple, Mozilla ou Microsoft). Desligar apaga esse endereço.',
     ],
     [
       'Seus direitos',

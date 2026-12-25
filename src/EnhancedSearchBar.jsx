@@ -1,3 +1,4 @@
+import { installed, turnOff } from './app';
 import React, { useEffect, useState } from 'react';
 import { useSite, request } from './Store';
 import { searchURL } from './booking';
@@ -329,6 +330,7 @@ export default function EnhancedSearchBar({ path, navigate, Link, work }) {
                     ['proprietarios', 'Como anunciar'],
                     ['anfitriao', user ? 'Painel do anfitrião' : 'Anunciar meu imóvel'],
                     ...(user ? [['entrar?modo=escolher', 'Alternar entre viajar e anunciar']] : []),
+                    ...(installed() ? [] : [['aplicativo', 'Instalar o aplicativo']]),
                     ['contato', 'Ajuda e contato'],
                   ].map(([to, label]) => (
                     <Link key={to} to={'/' + to} navigate={navigate}>
@@ -340,6 +342,7 @@ export default function EnhancedSearchBar({ path, navigate, Link, work }) {
                       className="plain"
                       onClick={async () => {
                         try {
+                          await turnOff().catch(() => {});
                           await request('logout', {});
                           await refresh();
                           navigate('/');

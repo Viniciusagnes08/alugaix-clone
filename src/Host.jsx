@@ -1,7 +1,7 @@
 import React, {useEffect, useState, useRef} from 'react';
 import Chat from './Chat';
 import {Destination} from './Destination';
-import {MessageCircle,House, LayoutDashboard, TicketPercent, CalendarDays, CalendarCheck, Wallet, Plus, ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Pencil, ExternalLink, Images, Pause, Play, Clock3, LogIn, CircleCheck, Star} from 'lucide-react';
+import {MessageCircle,House, LayoutDashboard, TicketPercent, CalendarDays, CalendarCheck, Wallet, Plus, ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Pencil, ExternalLink, Images, Pause, Play, Clock3, LogIn, CircleCheck, Star, BellRing} from 'lucide-react';
 import {request, useSite, Modal} from './Store';
 import {cash, useFinance} from './Payments';
 import {money} from './data';
@@ -10,6 +10,7 @@ import {br, status} from './reports';
 import {placeName, todayAt} from './places';
 import CouponDesk from './CouponDesk';
 import { HostReviews } from './Reviews';
+import { pushSupported } from './app';
 import './host.css';
 
 const tabs = [
@@ -138,6 +139,7 @@ export default function Host({path,navigate}) {
     ...rows.filter(r=>!r.cancelled&&!r.arrival&&r.start<=dayOf(r)&&dayOf(r)<r.end).map(r=>[LogIn,'Registre a entrada de '+r.guest,name(r.stayId),()=>setAsk({r,mode:'arrival'})]),
     ...rows.filter(r=>!r.cancelled&&r.arrival&&!r.departure&&r.end<=dayOf(r)).map(r=>[CircleCheck,'Registre a saída de '+r.guest,name(r.stayId),()=>setAsk({r,mode:'departure'})]),
     ...(unread?.host?[[MessageCircle,'Responda às mensagens dos viajantes',unread.host+' sem leitura',()=>go('mensagens',null)]]:[]),
+    ...(own.length&&pushSupported()&&Notification.permission==='default'?[[BellRing,'Ligue as notificações','Reservas e mensagens avisam na hora neste aparelho.',()=>navigate('/aplicativo')]]:[]),
     ...(stay?[stay]:own).filter(s=>!s.review&&advice(s).length).slice(0,3).map(s=>[Pencil,'Complete o anúncio '+s.name,advice(s).join(' · '),()=>edit(s.id)]),
   ];
   const [,title]=tabs.find(([k])=>k===tab);

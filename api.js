@@ -23,6 +23,8 @@ import { migrateSite, siteRules } from './site-rules.js';
 import { cancellations, migrateCancellations } from './cancellations.js';
 import { coupons as createCoupons, migrateCoupons } from './coupons.js';
 import { migrateReviews, reviews as createReviews } from './reviews.js';
+import { sitePages } from './pages.js';
+import { migratePush, pushes as createPushes } from './push.js';
 import { houseHours, houseOf, policies } from './src/policies.js';
 import { countries, countryOf, todayAt } from './src/places.js';
 import tzlookup from '@photostructure/tz-lookup';
@@ -196,6 +198,7 @@ export function createApi(file, gateway = null, options = {}) {
     migrateCancellations(db);
     migrateCoupons(db);
     migrateReviews(db);
+    migratePush(db);
     for (const s of stays) {
       if (getStay(s.id)) continue;
       const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
@@ -225,6 +228,7 @@ export function createApi(file, gateway = null, options = {}) {
     db, transaction, fail, env, clock: options.clock, fetcher: options.send, makeSmtp: options.makeSmtp,
     reauth: (req) => requireMfa(req, req.account.id, Date.now()),
   });
+  const pushes = createPushes({ db, fail, json: express.json({ limit: '8kb' }), env, base: channels.base, clock: options.clock, fetcher: options.push });
   installContactLinks({ api, channels, keep: (m) => inbox.fromWhatsApp(m) });
   const billing = finance({
     db,
@@ -246,7 +250,7 @@ export function createApi(file, gateway = null, options = {}) {
   const ending = cancellations({ db, fail, billing, withdrawal: site.withdrawal, clock: options.clock });
   if(gateway?.webhook)api.post(gateway.webhook, express.json({ limit: '1mb' }), billing.webhook);
   api.use((req, res, next) => {
-    res.set('Cache-Control', 'no-store');
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
     if (
       req.method !== 'GET' &&
       (!req.is('application/json') ||
@@ -272,8 +276,15 @@ export function createApi(file, gateway = null, options = {}) {
   api.get('/photos/:id', (req, res) => {
     const p = db.prepare('SELECT content FROM photos WHERE id=?').get(req.params.id);
     if (!p) fail('Foto não encontrada.', 404);
+    res.removeHeader('X-Robots-Tag');
     res.type('webp').set('Cache-Control', 'public, max-age=86400').send(Buffer.from(p.content));
   });
+  // Listings that anyone may open, for search engines and link previews.
+  const pages = sitePages({
+    db, base: channels.base, fail, reviews,
+    stays: () => db.prepare('SELECT * FROM listings ORDER BY id').all().map((row) => ({ ...withSamplePhotos(asStay(row)), paused: !!row.paused })).filter((s) => !s.review),
+  });
+  pages.open(api);
   api.get('/state', (req, res) => {
     const user = req.account;
     const mine = user
@@ -451,6 +462,7 @@ export function createApi(file, gateway = null, options = {}) {
       if (id === null || !db.prepare('UPDATE users SET salt=?,hash=? WHERE id=? AND disabled=0 AND pending=0').run(salt, hash, id).changes)
         fail('Código inválido ou expirado.', 400);
       db.prepare('DELETE FROM sessions WHERE user=?').run(id);
+      pushes.forget(id);
     });
     res.clearCookie('nostay', { path: '/' }).json({ ok: true });
   });
@@ -485,6 +497,7 @@ export function createApi(file, gateway = null, options = {}) {
   installAccount({ api, db, transaction, fail, json, limit: authLimit, clean, env });
   api.post('/sessions/revoke-all', authLimit, json, (req, res) => {
     db.prepare('DELETE FROM sessions WHERE user=?').run(req.account.id);
+    pushes.forget(req.account.id);
     res.clearCookie('nostay', { path: '/' }).json({ ok: true });
   });
   api.get('/account/security', (req, res) => {
@@ -495,6 +508,8 @@ export function createApi(file, gateway = null, options = {}) {
   });
   api.post('/sessions/revoke-others', authLimit, json, (req, res) => {
     const result = db.prepare('DELETE FROM sessions WHERE user=? AND token<>?').run(req.account.id, req.token);
+    // Other devices stop receiving too; this one registers again by itself.
+    pushes.forget(req.account.id);
     res.json({ ok: true, revoked: Number(result.changes) });
   });
   api.post('/email/request', authLimit, json, async (req, res) => {
@@ -504,6 +519,7 @@ export function createApi(file, gateway = null, options = {}) {
     catch { return res.status(503).json({ error: 'Não foi possível enviar a confirmação.' }); }
     res.json({ ok: true });
   });
+  pushes.manage(api);
   installNotices(api,db,json);
   api.use('/finance', (req, res, next) => {
     if (!allowed(req.account,'financeiro')) req.account = { ...req.account, admin:0 };
@@ -580,7 +596,7 @@ export function createApi(file, gateway = null, options = {}) {
     next();
   });
   const campaigns = createCampaigns({ db, transaction, fail, channels, coupons, clock: options.clock || Date.now });
-  const automations = automation({ api, db, transaction, fail, ...options, channels, campaigns, reviews });
+  const automations = automation({ api, db, transaction, fail, ...options, channels, campaigns, reviews, pushes });
   const findPlace = geocoder({ agent: 'VemoraHost/1.0 (' + (env.NOSTAY_PUBLIC_URL || 'local') + ')', ...options.geo });
   api.get('/places', rateLimit({ limit: 40, windowMs: 600000 }), async (req, res) => {
     const query = clean(req.query.q, 150);
@@ -821,6 +837,7 @@ export function createApi(file, gateway = null, options = {}) {
   });
   return {
     api,
+    pages,
     payHosts: billing.payHosts,
     watchBank: billing.watchBank,
     watchCard: billing.watchCard,

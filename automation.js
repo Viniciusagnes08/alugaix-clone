@@ -73,8 +73,8 @@ const stayClock = (r, date, time) => zoned(date, time, r.zone || homeZone);
 const houseRules = (r) => houseOf(JSON.parse(r.house || '{}'));
 const afterStay = (r, now) => !!r.departure || now >= stayClock(r, r.end, houseRules(r).checkout);
 const ended = (r, now) => !r.cancelled && afterStay(r, now);
-const names = { inbox: 'Minhas viagens', email: 'E-mail', whatsapp: 'WhatsApp' };
-const external = ['email', 'whatsapp'];
+const names = { inbox: 'Minhas viagens', email: 'E-mail', whatsapp: 'WhatsApp', push: 'Notificação do app' };
+const external = ['email', 'whatsapp', 'push'];
 const hour = 3600000;
 const loaded = `SELECT b.*,j.rev,j.kind AS event,j.changed,l.data,u.name,c.owner,t.house,t.zone,k.keep AS kept
  FROM bookings b JOIN journeys j ON j.booking=b.id JOIN listings l ON l.id=b.stayId JOIN users u ON u.id=b.user LEFT JOIN contracts c ON c.booking=b.id
@@ -101,7 +101,7 @@ const factsFor = (kind) =>
     : kind === 'refund_due' ? ['codigo', 'imovel', 'nome', 'valor']
     : ['confirmed', 'changed'].includes(kind) ? ['imovel', 'entrada', 'saida', 'total', 'codigo']
     : kind === 'checkin' ? ['imovel', 'entrada', 'saida'] : [];
-export function automation({ db, transaction, api, fail, env = process.env, clock = Date.now, fetchCalendar, channels, campaigns, reviews }) {
+export function automation({ db, transaction, api, fail, env = process.env, clock = Date.now, fetchCalendar, channels, campaigns, reviews, pushes }) {
   const cal = calendars({ db, transaction, env, clock, fetchCalendar });
   const settings = () =>
     db
@@ -248,6 +248,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
   // Is this person reachable by this channel, and did they allow it?
   function refusal(person, channel) {
     if (!person || person.disabled || person.pending) return 'Conta inativa ou convite pendente';
+    if (channel === 'push' && !pushes.count(person.id)) return 'Nenhum aparelho com notificações';
     if (channel === 'email' && !person.wants_email) return 'Canal não autorizado pela pessoa';
     if (channel === 'email' && !person.verified && !person.admin) return 'E-mail ainda não confirmado';
     if (channel === 'whatsapp' && (!person.wants_whatsapp || !person.phone)) return 'Canal não autorizado pela pessoa';
@@ -258,7 +259,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
       rule = db.prepare('SELECT * FROM routines WHERE kind=?').get(job.kind),
       { skip, tx } = subject(job, r);
     if (skip) return { skip };
-    if (!rule?.enabled || (job.channel !== 'inbox' && !rule[job.channel])) return { skip: 'Regra desativada' };
+    if (!rule?.enabled || (!['inbox', 'push'].includes(job.channel) && !rule[job.channel])) return { skip: 'Regra desativada' };
     const person = db.prepare(reader).get(job.recipient),
       stay = JSON.parse(r.data),
       s = situation(r);
@@ -291,7 +292,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
     if (no) return { skip: no };
     if (job.kind === 'campaign') return { person, ...campaigns.render(job, person) };
     const rule = db.prepare('SELECT * FROM routines WHERE kind=?').get(job.kind);
-    if (!rule?.enabled || !rule[job.channel]) return { skip: 'Regra desativada' };
+    if (!rule?.enabled || (job.channel !== 'push' && !rule[job.channel])) return { skip: 'Regra desativada' };
     if (job.kind.startsWith('chat_') && !db.prepare('SELECT 1 FROM chat_messages WHERE id=? AND seen=0').get(Number(job.source.split(':')[1]))) return { skip: 'Mensagem já lida' };
     const values = JSON.parse(job.data);
     return { person, message: compose(job.kind, person, () => values) };
@@ -306,7 +307,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
     if (skip) return void complete(table, job, 'skipped', skip);
     if (job.channel === 'inbox') return void complete(table, job, 'published', 'Em Minhas viagens', message.text);
     const kind = message.kind;
-    const reason = demo ? 'Imóvel de exemplo' : channels.blocked(job.channel, { kind, lang: message.lang, admin: !!person?.admin, at: born });
+    const reason = demo ? 'Imóvel de exemplo' : job.channel === 'push' ? (pushes.on() ? '' : 'Notificações do app desligadas') : channels.blocked(job.channel, { kind, lang: message.lang, admin: !!person?.admin, at: born });
     if (/^Modelo/.test(reason) && clock() - born < 24 * hour) return void complete(table, job, 'waiting', reason, message.text, { due: clock() + hour / 2 });
     if (reason) return void complete(table, job, 'preview', reason, message.text);
     db.prepare(`UPDATE ${table} SET state='sending',updated=?,attempts=attempts+1,body=?${table === 'outbox' ? ',live=1' : ''} WHERE id=?`).run(clock(), message.text, job.id);
@@ -321,8 +322,8 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
       plan();
       // While everything is a simulation, the panel can show the result at once.
       const off = channels.mode() === 'off';
-      for (const job of db.prepare(`SELECT * FROM outbox WHERE state IN ('waiting','retry') AND due<=? AND (channel='inbox'${off ? " OR 1" : ''}) ORDER BY due LIMIT 1000`).all(clock())) prepare('outbox', job);
-      if (off) for (const job of db.prepare("SELECT * FROM direct_jobs WHERE state IN ('waiting','retry') AND due<=? AND kind<>'campaign' ORDER BY due LIMIT 1000").all(clock())) prepare('direct_jobs', job);
+      for (const job of db.prepare(`SELECT * FROM outbox WHERE state IN ('waiting','retry') AND due<=? AND (channel='inbox'${off ? " OR channel<>'push'" : ''}) ORDER BY due LIMIT 1000`).all(clock())) prepare('outbox', job);
+      if (off) for (const job of db.prepare("SELECT * FROM direct_jobs WHERE state IN ('waiting','retry') AND due<=? AND kind<>'campaign' AND channel<>'push' ORDER BY due LIMIT 1000").all(clock())) prepare('direct_jobs', job);
     });
   }
   async function dispatch(table) {
@@ -334,7 +335,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
     if (!next.out) return true;
     const { job, out } = next,
       born = job.scheduled ?? job.created;
-    const { state, info, until, remote } = await channels.push(job.channel, out.message, out.person);
+    const { state, info, until, remote } = await (job.channel === 'push' ? pushes.send(job.recipient, out.message, born) : channels.push(job.channel, out.message, out.person));
     if (state === 'hold') {
       // The channel is the problem, not this message: it waits without spending attempts, for two days at most.
       db.prepare(`UPDATE ${table} SET attempts=attempts-1 WHERE id=?`).run(job.id);
@@ -443,14 +444,14 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
       visible = (kind) => financial || !catalog[kind]?.money;
     const queue = db
       .prepare(
-        "SELECT * FROM outbox ORDER BY CASE WHEN state IN ('check','failed','retry') THEN 0 WHEN state='waiting' THEN 2 ELSE 1 END,CASE WHEN state='waiting' THEN due ELSE -updated END,state='skipped',rowid DESC LIMIT 1500",
+        "SELECT * FROM outbox WHERE NOT (channel='push' AND state='skipped') ORDER BY CASE WHEN state IN ('check','failed','retry') THEN 0 WHEN state='waiting' THEN 2 ELSE 1 END,CASE WHEN state='waiting' THEN due ELSE -updated END,state='skipped',rowid DESC LIMIT 1500",
       )
       .all()
       .filter((j) => catalog[j.kind] && visible(j.kind))
       .map((j) => ({ ...j, audience: audiences[catalog[j.kind].audience], title: catalog[j.kind].title, body: j.body || render(j).message?.text || '' }));
     const titles = Object.fromEntries(db.prepare('SELECT id,name FROM campaigns').all().map((c) => [c.id, c.name]));
     const direct = db
-      .prepare("SELECT * FROM direct_jobs ORDER BY state IN ('check','failed','retry') DESC,updated DESC LIMIT 800")
+      .prepare("SELECT * FROM direct_jobs WHERE NOT (channel='push' AND state='skipped') ORDER BY state IN ('check','failed','retry') DESC,updated DESC LIMIT 800")
       .all()
       .map(({ data, ...j }) => ({ ...j, scheduled: j.created, booking: '', audience: j.kind === 'campaign' ? 'Campanha' : audiences[catalog[j.kind]?.audience], title: j.kind === 'campaign' ? titles[j.source] || 'Campanha' : catalog[j.kind]?.title }));
     res.json({
@@ -461,7 +462,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
       names,
       samples,
       openLabel,
-      channels: channels.view(!!req.account.master),
+      channels: { ...channels.view(!!req.account.master), push: pushes.view() },
       campaigns: campaigns.view(),
       calendar: cal.read(),
       guides: db.prepare('SELECT * FROM guest_guides').all(),
@@ -478,6 +479,10 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
       return res.json({ ok: true });
     }
     if (/^(channel|template)/.test(b.action)) return res.json({ ok: true, ...(await channels.act(b, req.account, req)) });
+    if (b.action === 'pushSwitch') {
+      pushes.act(b, req.account);
+      return res.json({ ok: true });
+    }
     if (/^campaign/.test(b.action)) return res.json({ ok: true, ...(await campaigns.act(b, req.account)) });
     transaction(() => {
       if (b.action === 'routine') {

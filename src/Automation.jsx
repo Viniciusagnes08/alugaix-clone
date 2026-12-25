@@ -16,6 +16,7 @@ import {
   Download,
   Check,
   ChevronRight,
+  Smartphone,
   Eye,
   EyeOff,
   TriangleAlert,
@@ -38,7 +39,7 @@ const states = {
   sending: 'Enviando',
   skipped: 'Ignorada',
 };
-const channels = { email: Mail, whatsapp: MessagesSquare, inbox: Bell };
+const channels = { email: Mail, whatsapp: MessagesSquare, inbox: Bell, push: Smartphone };
 const receipts = { sent: 'Enviada', delivered: 'Entregue', read: 'Lida', failed: 'Não entregue' };
 const tabs = ['Mensagens', 'Regras', 'Check-in', 'Avaliações', 'Calendários', 'Campanhas', 'Canais'];
 function Summary({ items }) {

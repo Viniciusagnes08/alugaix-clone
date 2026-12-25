@@ -1,3 +1,4 @@
+import { turnOff } from './app';
 import Logo from './Logo';
 import { Automation } from './Automation';
 import Today from './Today';
@@ -338,6 +339,7 @@ function Dashboard({ site, path, navigate }) {
                 aria-label="Sair da conta"
                 onClick={async () => {
                   try {
+                    await turnOff().catch(() => {});
                     await request('logout', {});
                     await site.refresh();
                     navigate('/');

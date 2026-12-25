@@ -1,6 +1,6 @@
 import express from 'express';
 import { resolve } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { createApi } from './api.js';
 const base = resolve(
@@ -26,6 +26,8 @@ const csp = [
   "base-uri 'self'",
   "form-action 'self'",
   "object-src 'none'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
 ].join('; ');
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -39,7 +41,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
   next();
 });
-const { api, run, payHosts, watchBank, watchCard, updateExchange } = createApi(resolve(base, 'stay.sqlite'));
+const { api, pages, run, payHosts, watchBank, watchCard, updateExchange } = createApi(resolve(base, 'stay.sqlite'));
 app.use('/api', api);
 const args = process.argv;
 const param = (key, fallback) => (args.includes(key) ? args[args.indexOf(key) + 1] : fallback);
@@ -57,8 +59,8 @@ if (dev) {
 } else {
   const dist = resolve(import.meta.dirname, 'dist');
   app.use('/assets', express.static(resolve(dist, 'assets'), { immutable: true, maxAge: '1y' }));
-  app.use(express.static(dist));
-  app.get('/{*path}', (req, res) => res.sendFile(resolve(dist, 'index.html')));
+  app.use(express.static(dist, { index: false }));
+  pages.install(app, { html: readFileSync(resolve(dist, 'index.html'), 'utf8') });
 }
 // One cycle at a time: a slow provider must not stack overlapping runs.
 function every(task, label) {

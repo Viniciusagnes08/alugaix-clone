@@ -200,6 +200,8 @@ export default function Detail({ id, path, navigate, Card }) {
   const chat = '/viajante?aba=mensagens&imovel=' + stay.id;
   const talk = () => navigate(user ? chat : loginFor(chat));
   const share = async () => {
+    // On phones the system's own menu opens, with WhatsApp and the other apps.
+    if (navigator.share && window.matchMedia('(pointer: coarse)').matches) return navigator.share({ title: stay.name, url: location.origin + href }).catch(() => {});
     try {
       await navigator.clipboard.writeText(location.origin + href);
       setCopied(true);

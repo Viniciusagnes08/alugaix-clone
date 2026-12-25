@@ -38,10 +38,13 @@ import { Approx, CurrencyPicker } from './Currency';
 import LanguagePicker from './LanguagePicker';
 import { crossesInternal } from './i18n';
 import { keepCoupon } from './coupon';
+import { keepPush, startApp } from './app';
 import './style.css';
 import './upgrade.css';
 import './theme.css';
 keepCoupon(window.location.search);
+startApp();
+const AppPage = React.lazy(() => import('./AppPage'));
 const Trips = React.lazy(() => import('./Trips'));
 const Host = React.lazy(() => import('./Host'));
 const ListingEditor = React.lazy(() => import('./ListingEditor'));
@@ -163,6 +166,7 @@ function Footer({ navigate }) {
         ['/contato', 'Fale com a equipe'],
         ['/termos', 'Termos de uso'],
         ['/privacidade', 'Privacidade e dados'],
+        ['/aplicativo', 'Instalar o aplicativo'],
         ['/sobre', 'Sobre'],
       ],
     ],
@@ -542,6 +546,7 @@ const titles = {
   '/privacidade': 'Privacidade',
   '/termos': 'Termos de uso',
   '/sobre': 'Sobre',
+  '/aplicativo': 'Aplicativo',
 };
 
 function App() {
@@ -549,8 +554,11 @@ function App() {
   const [path, navigate] = usePath();
   const pathname = path.split('?')[0];
   useEffect(() => {
+    if (user) keepPush();
+  }, [user?.id]);
+  useEffect(() => {
     const stay = list.find((s) => pathname === '/imovel/' + s.id);
-    document.title = (stay?.name || titles[pathname] || (pathname.startsWith('/anunciar/editar/') && 'Editar anúncio') || (pathname.startsWith('/pagar/') && 'Pagamento') || (pathname.startsWith('/recibo/') && 'Recibo') || 'Estadias') + ' · Vemora Host';
+    document.title = ((stay && `${stay.name}, ${stay.city}`) || titles[pathname] || (pathname.startsWith('/anunciar/editar/') && 'Editar anúncio') || (pathname.startsWith('/pagar/') && 'Pagamento') || (pathname.startsWith('/recibo/') && 'Recibo') || 'Estadias') + ' · Vemora Host';
   }, [pathname]);
   if (pathname === '/admin')
     return (
@@ -612,6 +620,7 @@ function App() {
       </Simple>
     );
   else if (pathname === '/termos') page = <Terms navigate={navigate} Link={Link} />;
+  else if (pathname === '/aplicativo') page = <AppPage />;
   else if (pathname === '/contato') page = <Contact navigate={navigate} Link={Link} />;
   else if (pathname === '/viagens') page = <Trips key={user?.id} path={path} navigate={navigate} />;
   else if (pathname === '/estadia')

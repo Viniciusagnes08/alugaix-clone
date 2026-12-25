@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { request, useSite } from './Store';
 import { ContactPreferences } from './ContactPreferences';
+import { DevicePush } from './AppPage';
 
 const tabs = [
   ['perfil', 'Perfil', UserRound],
@@ -471,7 +472,12 @@ export default function AccountCenter({ navigate, next }) {
       <div className="account-body">
         {tab === 'perfil' && <Profile />}
         {tab === 'seguranca' && <Security />}
-        {tab === 'avisos' && <ContactPreferences />}
+        {tab === 'avisos' && (
+          <>
+            <ContactPreferences />
+            <DevicePush />
+          </>
+        )}
         {tab === 'privacidade' && <Privacy navigate={navigate} />}
       </div>
     </main>

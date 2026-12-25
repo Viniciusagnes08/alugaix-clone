@@ -157,6 +157,18 @@ export function Channels({ model, say }) {
       ) : (
         <>
           <section className="box">
+            <h2>Notificações do app</h2>
+            <p>
+              Chegam no aparelho de quem ligou em Minha conta ou na página Aplicativo. Não usam e-mail nem WhatsApp e não dependem do modo de envio abaixo.
+              {c.push.available ? ` Hoje: ${c.push.devices} aparelhos de ${c.push.people} pessoas.` : ' O servidor ainda não permite: confira NOSTAY_MFA_KEY, NOSTAY_PUBLIC_URL e NOSTAY_SEND.'}
+            </p>
+            {c.push.available && (
+              <button disabled={busy === 'push'} onClick={() => send('push', { action: 'pushSwitch', on: !c.push.on }, c.push.on ? 'Notificações desligadas' : 'Notificações ligadas')}>
+                {c.push.on ? 'Desligar para todos' : 'Ligar'}
+              </button>
+            )}
+          </section>
+          <section className="box">
             <h2>Modo de envio</h2>
             <form
               onSubmit={(e) => {

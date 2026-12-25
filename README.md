@@ -118,6 +118,22 @@ Valores são calculados em centavos. Antes de receber dinheiro real, confirme co
   - Cupons do anfitrião (**Painel do anfitrião → Cupons**) valem só nos imóveis dele e saem do valor da reserva.
 - **Link com cupom**: `?cupom=CODIGO` em qualquer página do site guarda o código durante a visita. As campanhas de e-mail e WhatsApp montam esse link e aceitam `{cupom}` no texto. Uma campanha não sai se o cupom deixou de valer.
 
+## Avaliações
+
+- Só avalia quem concluiu a estadia. A nota entra na média; o texto é opcional e aparece no anúncio com o primeiro nome e o mês (`reviews.js`).
+- O recado para a equipe é um campo separado e nunca sai do painel.
+- Telefone, e-mail, perfis e links são recusados no texto e na resposta.
+- O anfitrião responde em **Painel do anfitrião → Avaliações**. O viajante pode retirar o próprio texto.
+- A equipe oculta em **Automações → Avaliações**, sempre com motivo. A nota continua valendo e o motivo aparece para o viajante e para o anfitrião.
+
+## Google, links e aplicativo
+
+- `pages.js` entrega cada página já com título, descrição, endereço oficial, versões por idioma e foto de 1200 × 630 para WhatsApp e redes. `NOSTAY_PUBLIC_URL` define o endereço.
+- `/sitemap.xml` e `/robots.txt` saem prontos. Exemplos, áreas da conta e anúncios em análise ficam fora das buscas.
+- Anúncios com oito fotos ou mais levam os dados `VacationRental` que o Google lê, com notas e textos reais.
+- **Aplicativo**: `/aplicativo` explica a instalação. `public/sw.js` cuida das notificações e da página sem conexão e não guarda dados da conta.
+- **Notificações** (`push.js`): cada pessoa liga no próprio aparelho. Usam o padrão Web Push, sem conta em serviço externo. A chave privada fica cifrada com `NOSTAY_MFA_KEY`. O master desliga para todos em **Automações → Canais**.
+
 ## Automações e integrações
 
 No [painel de Automações](http://localhost:4173/admin?aba=automacoes), use **Regras** para escolher canais, editar os modelos e ajustar a antecedência dos lembretes de 0 a 30 dias. Confira o texto em **Mensagens → Detalhes**. Regras pausadas ignoram os avisos que vencem durante a pausa. O painel exibe até 1.500 registros e permite filtrar e exportar em CSV.
