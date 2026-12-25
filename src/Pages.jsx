@@ -128,7 +128,7 @@ export function Privacy({ navigate, Link }) {
   const sections = [
     [
       'O que guardamos',
-      'Nome, e-mail, telefone (se você informar), senha protegida, reservas, pagamentos registrados, mensagens com anfitriões, avaliações, preferências de contato, a versão dos termos que você aceitou e o histórico de ações na conta. Ao entrar com o Google, recebemos nome, e-mail verificado e o identificador da conta Google.',
+      'Nome, e-mail, telefone (se você informar), senha protegida, reservas, pagamentos registrados, mensagens com anfitriões, avaliações, preferências de contato, a versão dos termos que você aceitou e o histórico de ações na conta. Ao entrar com o Google, recebemos nome, e-mail verificado e o identificador da conta Google. De quem anuncia, pedimos um documento e uma foto para conferir a identidade: as imagens ficam cifradas e são apagadas após a decisão ou em até 30 dias; ficam só o nome, o país, o tipo de documento e o resultado. Denúncias de anúncios guardam o texto e, se houver, o seu contato.',
     ],
     [
       'Para que usamos',

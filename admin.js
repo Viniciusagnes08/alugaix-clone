@@ -85,6 +85,7 @@ export function installAdmin({
   ending,
   dayAt,
   coupons,
+  trust,
 }) {
   const person = (id) =>
     Number.isSafeInteger(id) &&
@@ -119,7 +120,7 @@ export function installAdmin({
     const u = req.account;
     const can = (...keys) => keys.some(key => allowed(u, key));
     const page = req.query.module;
-    if (page !== undefined && !(page === 'contatos' ? can('usuarios', 'hospedes', 'proprietarios') : page === 'cupons' ? can('financeiro') : allowed(u, page))) fail('Módulo sem acesso.', 403);
+    if (page !== undefined && !(page === 'contatos' ? can('usuarios', 'hospedes', 'proprietarios') : page === 'cupons' ? can('financeiro') : page === 'seguranca' ? can('imoveis') : allowed(u, page))) fail('Módulo sem acesso.', 403);
     const people = db
       .prepare('SELECT id,name,email,phone,notes,disabled,admin,host,pending,master,grants,profileId FROM users ORDER BY name')
       .all().map(accountAccess);
@@ -393,6 +394,8 @@ export function installAdmin({
     };
     delete data.id;
     const approved = !!stay.review && !b.paused;
+    if (approved && trust.needed(b.owner))
+      fail('Confira a identidade do anfitrião em Segurança antes de publicar este anúncio.', 409);
     if (approved) delete data.review;
     db.prepare('UPDATE listings SET data=?,owner=?,paused=? WHERE id=?').run(
       JSON.stringify(data),

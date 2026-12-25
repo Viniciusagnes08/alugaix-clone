@@ -178,6 +178,20 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
         if (m) for (const u of team('usuarios', 'hospedes', 'proprietarios')) put(e.kind, e.ref, u.id, { nome: m.name });
         continue;
       }
+      if (e.kind.startsWith('identity_')) {
+        const id = Number(e.ref.slice(1)),
+          host = db.prepare('SELECT name FROM users WHERE id=?').get(id);
+        if (!host) continue;
+        // Only the master sees documents, so only the master is told.
+        const people = e.kind === 'identity_new' ? db.prepare('SELECT id FROM users WHERE master=1 AND disabled=0').all() : [{ id }];
+        for (const u of people) put(e.kind, id + ':' + e.id, u.id, { nome: host.name.trim().split(/\s+/)[0] });
+        continue;
+      }
+      if (['report_new', 'listing_paused'].includes(e.kind)) {
+        const l = db.prepare("SELECT owner,json_extract(data,'$.name') AS name FROM listings WHERE id=?").get(Number(e.ref.slice(1)));
+        if (l) for (const id of e.kind === 'report_new' ? team('imoveis').map((u) => u.id) : [l.owner].filter(Boolean)) put(e.kind, e.ref + ':' + e.id, id, { imovel: l.name });
+        continue;
+      }
       if (e.kind.startsWith('review_')) {
         const r = machine(e.ref),
           f = r && feedback(r.id),

@@ -15,7 +15,7 @@ import { todayISO } from './src/rules.js';
 const issuer = 'Vemora Host';
 
 // Account self-service: two-factor enrollment, profile, data export and deletion.
-export function installAccount({ api, db, transaction, fail, json, limit, clean, env = process.env }) {
+export function installAccount({ api, db, transaction, fail, json, limit, clean, env, trust = process.env }) {
   async function checkPassword(id, password) {
     if (typeof password !== 'string' || !password || password.length > 128)
       fail('Confirme sua senha atual.', 401);
@@ -187,6 +187,7 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
         id,
         req.account.email,
       ),
+      ...trust.copy(id),
       listings,
       activity: all(
         'SELECT ts,action,target,reason FROM activity WHERE actor=? ORDER BY id DESC LIMIT 2000',
@@ -245,6 +246,7 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
       db.prepare("UPDATE contact_messages SET name='Conta excluída',email='',body='' WHERE user=?").run(
         id,
       );
+      trust.forget(id);
       record(db, id, 'Conta excluída pelo titular', 'Conta #' + id);
     });
     res.clearCookie('nostay', { path: '/' }).json({ ok: true });

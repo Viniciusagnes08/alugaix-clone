@@ -9,6 +9,7 @@ import { Banknote } from 'lucide-react';
 import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
 import {
   KeyRound,
+  ShieldAlert,
   ShieldCheck,
   Inbox,
   LayoutDashboard,
@@ -37,6 +38,7 @@ import { todayISO, addDays, nightsBetween, normalize } from './rules';
 import { metrics, br } from './reports';
 import { Overview, Calendar, Finance, Reports } from './Insights';
 import { Coupons, Profiles, UserDirectory, People, Properties, Reservations, Activity, Editor, Contacts } from './Management';
+import Safety from './Safety';
 import './admin.css';
 
 const pages = [
@@ -55,10 +57,11 @@ const pages = [
   ['usuarios', 'Usuários', ShieldCheck, UserDirectory],
   ['perfis', 'Perfis de acesso', KeyRound, Profiles],
   ['contatos', 'Contatos', Inbox, Contacts],
+  ['seguranca', 'Segurança', ShieldAlert, Safety],
   ['regras', 'Termos e empresa', Scale, SiteRules],
   ['atividade', 'Atividade', History, Activity],
 ];
-export const moduleOptions = pages.filter(([k])=>!['perfis','contatos','regras','cupons'].includes(k)).map(([key,label]) => [key,label]);
+export const moduleOptions = pages.filter(([k])=>!['perfis','contatos','regras','cupons','seguranca'].includes(k)).map(([key,label]) => [key,label]);
 const Context = createContext(null);
 export const useAdmin = () => useContext(Context);
 const date = new Date(todayISO() + 'T12:00:00Z');
@@ -156,6 +159,7 @@ function Dashboard({ site, path, navigate }) {
   const seq = useRef(0);
   const tab = new URLSearchParams(path.split('?')[1]).get('aba');
   const can = key => ['perfis','regras'].includes(key) ? !!site.user.master
+    : key === 'seguranca' ? site.user.modules.includes('imoveis')
     : key === 'cupons' ? site.user.modules.includes('financeiro')
     : key === 'contatos' ? ['usuarios','hospedes','proprietarios'].some(k => site.user.modules.includes(k))
     : site.user.modules.includes(key);

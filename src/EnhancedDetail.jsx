@@ -13,6 +13,8 @@ import { Gallery, SectionNav, Facts, Highlights, Amenities, Location, Assurances
 import { GoodToKnow, policyNames, policyOf } from './HouseRules';
 import { forgetCoupon, saveCoupon, savedCoupon } from './coupon';
 import { ListingReviews } from './Reviews';
+import { VerifiedHost } from './Identity';
+import ReportListing from './ReportListing';
 function Total({ price, stay }) {
   if (!price) return null;
   return (
@@ -262,6 +264,7 @@ export default function Detail({ id, path, navigate, Card }) {
                   stay.city +
                   '. Ambientes claros, mobiliário prático e o essencial para uma estadia tranquila.'}
             </p>
+            {stay.verified && <VerifiedHost />}
             <Highlights stay={stay} />
             {stay.canChat && !stay.mine && (
               <div className="ask-host">
@@ -321,6 +324,7 @@ export default function Detail({ id, path, navigate, Card }) {
           <section id="saber">
             <h2>Antes de reservar</h2>
             <GoodToKnow stay={stay} start={price ? start : ''} today={today} withdrawal={rules.withdrawal} />
+            {!stay.demo && !stay.mine && !stay.review && <ReportListing stay={stay} />}
           </section>
         </article>
         <aside ref={book} className="booking" id="estadia">

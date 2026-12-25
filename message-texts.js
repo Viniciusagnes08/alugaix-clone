@@ -78,6 +78,23 @@ export const catalog = {
     ['Listing published', 'Your listing {imovel} was approved and already shows up in searches. Check prices and calendar to receive bookings.'],
     ['Anuncio publicado', 'Tu anuncio {imovel} fue aprobado y ya aparece en las búsquedas. Revisa los precios y el calendario para recibir reservas.']),
 
+  listing_paused: host(false, '/anfitriao?aba=imoveis', 'Anúncio pausado para conferência',
+    'O anúncio {imovel} saiu das buscas enquanto a equipe confere as informações. As reservas já feitas continuam valendo. Fale com a equipe pelo site.',
+    ['Listing paused for a check', 'Your listing {imovel} left the search results while our team checks its information. Existing bookings are still valid. Talk to our team on the site.'],
+    ['Anuncio pausado para revisión', 'El anuncio {imovel} salió de las búsquedas mientras el equipo revisa la información. Las reservas ya hechas siguen vigentes. Habla con el equipo en el sitio.']),
+  identity_ok: host(false, '/anfitriao?aba=imoveis', 'Identidade verificada',
+    'Olá, {nome}! Sua identidade foi conferida e as fotos do documento foram apagadas. Seus anúncios mostram o selo de anfitrião verificado.',
+    ['Identity verified', 'Hi, {nome}! Your identity was checked and the photos of your document were deleted. Your listings now show the verified host badge.'],
+    ['Identidad verificada', '¡Hola, {nome}! Tu identidad fue revisada y las fotos del documento se borraron. Tus anuncios muestran el sello de anfitrión verificado.']),
+  identity_refused: host(false, '/anfitriao?aba=imoveis', 'Envie o documento de novo',
+    'Olá, {nome}! Não foi possível confirmar sua identidade com as fotos enviadas, que já foram apagadas. Veja o motivo no painel e envie de novo.',
+    ['Send your document again', 'Hi, {nome}! We could not confirm your identity with the photos you sent, which were already deleted. See the reason in your dashboard and send them again.'],
+    ['Envía el documento de nuevo', '¡Hola, {nome}! No fue posible confirmar tu identidad con las fotos enviadas, que ya se borraron. Mira el motivo en el panel y envíalas de nuevo.']),
+
+  identity_new: team('/admin?aba=seguranca', 'Identidade para conferir',
+    '{nome} enviou um documento para verificação. Confira em Segurança, no painel.'),
+  report_new: team('/admin?aba=seguranca', 'Anúncio denunciado',
+    'O anúncio {imovel} recebeu uma denúncia. Leia em Segurança, no painel, e decida.'),
   listing_review: team('/admin?aba=imoveis', 'Anúncio para analisar',
     'O anúncio {imovel}, de {nome}, aguarda a sua análise no painel.'),
   refund_due: team('/admin?aba=financeiro', 'Devolução a fazer',
@@ -156,13 +173,14 @@ for (const audience of ['guest', 'host', 'admin']) {
 
 export const languages = ['pt', 'en', 'es'];
 export const audiences = { guest: 'Viajante', host: 'Anfitrião', admin: 'Equipe' };
-export const isStayField = (kind) => !/^(notice_|chat_|listing_|contact_|refund_due|review_)/.test(kind);
+export const isStayField = (kind) => !/^(notice_|chat_|listing_|contact_|refund_due|review_|identity_|report_)/.test(kind);
 export const fieldsFor = (kind) =>
   kind.startsWith('notice_') ? ['nome', 'imovel', 'codigo', 'valor', 'metodo']
     : kind === 'refund_due' ? ['nome', 'imovel', 'codigo', 'valor']
     : ['payment', 'refund'].includes(kind) ? ['nome', 'imovel', 'entrada', 'saida', 'codigo', 'valor', 'metodo', 'total', 'saldo']
     : kind === 'review_new' ? ['nome', 'imovel', 'nota']
-    : kind === 'contact_new' ? ['nome']
+    : /^(contact_new|identity_)/.test(kind) ? ['nome']
+    : ['listing_paused', 'report_new'].includes(kind) ? ['imovel']
     : isStayField(kind) ? ['nome', 'imovel', 'entrada', 'saida', 'checkin', 'checkout', 'codigo', 'total', 'saldo', ...(kind === 'cancelled' ? ['devolucao'] : [])]
     : ['nome', 'imovel'];
 export const samples = {

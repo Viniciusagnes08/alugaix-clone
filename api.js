@@ -24,6 +24,7 @@ import { cancellations, migrateCancellations } from './cancellations.js';
 import { coupons as createCoupons, migrateCoupons } from './coupons.js';
 import { migrateReviews, reviews as createReviews } from './reviews.js';
 import { sitePages } from './pages.js';
+import { migrateSafety, safety as createSafety } from './safety.js';
 import { migratePush, pushes as createPushes } from './push.js';
 import { houseHours, houseOf, policies } from './src/policies.js';
 import { countries, countryOf, todayAt } from './src/places.js';
@@ -128,7 +129,7 @@ async function photo(buffer) {
 export function createApi(file, gateway = null, options = {}) {
   const db = new DatabaseSync(file);
   db.exec(
-    'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;' +
+    'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA busy_timeout=5000;' +
       'CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,salt TEXT NOT NULL,hash BLOB NOT NULL);' +
       'CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user INTEGER REFERENCES users,expires INTEGER NOT NULL);' +
       'CREATE TABLE IF NOT EXISTS listings(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES users,data TEXT NOT NULL);' +
@@ -199,6 +200,7 @@ export function createApi(file, gateway = null, options = {}) {
     migrateCoupons(db);
     migrateReviews(db);
     migratePush(db);
+    migrateSafety(db);
     for (const s of stays) {
       if (getStay(s.id)) continue;
       const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
@@ -247,6 +249,7 @@ export function createApi(file, gateway = null, options = {}) {
   const site = siteRules({ db, transaction, fail, json: express.json({ limit: '300kb' }), clean, clock: options.clock });
   const coupons = createCoupons({ db, transaction, fail, json: express.json({ limit: '8kb' }), amount, integer, clock: options.clock });
   const reviews = createReviews({ db, transaction, fail, json: express.json({ limit: '16kb' }), clock: options.clock });
+  const trust = createSafety({ db, transaction, fail, clean, env, clock: options.clock });
   const ending = cancellations({ db, fail, billing, withdrawal: site.withdrawal, clock: options.clock });
   if(gateway?.webhook)api.post(gateway.webhook, express.json({ limit: '1mb' }), billing.webhook);
   api.use((req, res, next) => {
@@ -299,6 +302,7 @@ export function createApi(file, gateway = null, options = {}) {
         .all()
         .map((r) => [r.stay, r]),
     );
+    const known = trust.allVerified();
     const list = db
       .prepare('SELECT * FROM listings ORDER BY id')
       .all()
@@ -308,7 +312,7 @@ export function createApi(file, gateway = null, options = {}) {
         const real = scores[row.id];
         // Demo listings keep illustrative scores; real listings show only guest reviews.
         if (!stay.demo) Object.assign(stay, { rating: real?.avg || 0, reviews: real?.n || 0 });
-        return { ...stay, canChat: !!row.owner, paused: !!row.paused, mine: row.owner === user?.id };
+        return { ...stay, verified: known.has(row.owner), canChat: !!row.owner, paused: !!row.paused, mine: row.owner === user?.id };
       });
     const blocks = user
       ? db
@@ -482,6 +486,7 @@ export function createApi(file, gateway = null, options = {}) {
   const inbox = installContact({ api, db, transaction, fail, clean });
   site.open(api);
   reviews.open(api);
+  trust.open(api, express.json({ limit: '16kb' }));
   // The price with a coupon is always worked out here, because its limits are not public.
   api.get('/coupons/check', rateLimit({ windowMs: 600000, limit: 60, message: { error: 'Muitas tentativas. Aguarde alguns minutos.' } }), (req, res) => {
     const q = req.query,
@@ -494,7 +499,7 @@ export function createApi(file, gateway = null, options = {}) {
   api.use((req, res, next) =>
     req.account ? next() : res.status(401).json({ error: 'Entre na sua conta para continuar.' }),
   );
-  installAccount({ api, db, transaction, fail, json, limit: authLimit, clean, env });
+  installAccount({ api, db, transaction, fail, json, limit: authLimit, clean, env, trust });
   api.post('/sessions/revoke-all', authLimit, json, (req, res) => {
     db.prepare('DELETE FROM sessions WHERE user=?').run(req.account.id);
     pushes.forget(req.account.id);
@@ -586,9 +591,10 @@ export function createApi(file, gateway = null, options = {}) {
     express.json({ limit: '256kb' }),
     billing.act,
   );
-  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount, inbox, ending, dayAt, coupons });
+  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount, inbox, ending, dayAt, coupons, trust });
   site.manage(api);
   reviews.manage(api);
+  trust.manage(api, express.json({ limit: '8kb' }), express.json({ limit: '18mb' }));
   coupons.desk(api, '/admin/coupons', (u) => allowed(u, 'financeiro') || fail('Módulo sem acesso.', 403), () => null);
   coupons.desk(api, '/host/coupons', (u) => db.prepare('SELECT 1 FROM listings WHERE owner=?').get(u.id) || fail('Cadastre um imóvel antes de criar cupons.', 403), (u) => u.id);
   api.use('/admin/automation', (req,res,next) => {
@@ -844,6 +850,7 @@ export function createApi(file, gateway = null, options = {}) {
     updateExchange: exchange.refresh,
     run: async () => {
       billing.expire();
+      trust.expire();
       await automations.run();
     },
     close: () => db.close(),

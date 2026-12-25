@@ -10,6 +10,7 @@ import {br, status} from './reports';
 import {placeName, todayAt} from './places';
 import CouponDesk from './CouponDesk';
 import { HostReviews } from './Reviews';
+import { IdentityCard } from './Identity';
 import { pushSupported } from './app';
 import './host.css';
 
@@ -186,6 +187,7 @@ export default function Host({path,navigate}) {
       <p>São sete etapas curtas: espaço, localização, fotos, comodidades, preço, regras e revisão. O rascunho fica salvo se você precisar parar.</p>
       <button className="vh-dark" onClick={newListing}>Criar anúncio <ArrowRight size={16}/></button>
     </section>:<>
+      {['inicio','imoveis'].includes(tab)&&<IdentityCard say={say}/>}
       {tab==='inicio'&&<>
         {todo.length>0&&<section className="vh-todo"><h2>Para fazer agora</h2>{todo.map(([Icon,text,detail,run],i)=>
           <button key={i} onClick={run}><i><Icon size={18} strokeWidth={1.8}/></i><span><b>{text}</b><small>{detail}</small></span><ChevronRight size={18}/></button>)}</section>}

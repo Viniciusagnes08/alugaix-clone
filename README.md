@@ -134,6 +134,14 @@ Valores são calculados em centavos. Antes de receber dinheiro real, confirme co
 - **Aplicativo**: `/aplicativo` explica a instalação. `public/sw.js` cuida das notificações e da página sem conexão e não guarda dados da conta.
 - **Notificações** (`push.js`): cada pessoa liga no próprio aparelho. Usam o padrão Web Push, sem conta em serviço externo. A chave privada fica cifrada com `NOSTAY_MFA_KEY`. O master desliga para todos em **Automações → Canais**.
 
+## Identidade do anfitrião e denúncias
+
+- **Identidade** (`safety.js`): antes de um anúncio novo ser publicado, o anfitrião envia documento e foto. Só o master vê, em **Admin → Segurança**, e cada consulta fica em Atividade.
+  - As imagens são cifradas com uma chave derivada de `NOSTAY_MFA_KEY` e apagadas na decisão ou em 30 dias. Anúncios da equipe não passam por isso, e os já publicados continuam no ar.
+  - Quem é confirmado ganha o selo "Anfitrião verificado". Sem `NOSTAY_MFA_KEY`, a exigência fica desligada.
+- **Denúncias**: qualquer visitante pode denunciar um anúncio. A equipe (módulo Imóveis) decide em **Admin → Segurança**: pausar devolve o anúncio para análise, e só a equipe publica de novo. O anfitrião não vê quem denunciou.
+- Ao copiar o banco para backup, limpe as colunas `front`, `back` e `selfie` de `host_identity` na cópia.
+
 ## Automações e integrações
 
 No [painel de Automações](http://localhost:4173/admin?aba=automacoes), use **Regras** para escolher canais, editar os modelos e ajustar a antecedência dos lembretes de 0 a 30 dias. Confira o texto em **Mensagens → Detalhes**. Regras pausadas ignoram os avisos que vencem durante a pausa. O painel exibe até 1.500 registros e permite filtrar e exportar em CSV.
