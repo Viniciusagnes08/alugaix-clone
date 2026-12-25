@@ -66,6 +66,8 @@ export function googleLogin({ api, db, transaction, json, authLimit, fail, sessi
       const id = current?.id ?? db.prepare('INSERT INTO users(name,email,salt,hash) VALUES(?,?,?,?)')
         .run(name, email, randomBytes(16).toString('hex'), randomBytes(64)).lastInsertRowid;
       if (!linked) db.prepare('INSERT INTO google_accounts(subject,user) VALUES(?,?)').run(sub, id);
+      // Google already confirmed this address.
+      db.prepare('INSERT INTO verified_emails(user,email,verified_at) VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET email=excluded.email,verified_at=excluded.verified_at').run(id, email, Date.now());
       // The second factor is checked before the one-time Google challenge is spent.
       session(req, res, id);
       challenges.delete(key);

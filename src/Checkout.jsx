@@ -14,6 +14,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { loginFor } from './Account';
+import { WhatsAppInvite } from './ContactPreferences';
 import { Approx, CurrencyNote } from './Currency';
 import Logo from './Logo';
 import { request, useSite } from './Store';
@@ -490,6 +491,7 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
               fora, mesmo que alguém peça por mensagem.
             </p>
           )}
+          {!demo && !closed && <WhatsAppInvite />}
         </aside>
       </div>
     </main>

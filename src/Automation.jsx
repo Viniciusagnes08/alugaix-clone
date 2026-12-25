@@ -1,5 +1,5 @@
-import {emailHtml} from './communication';
 import React, { useState } from 'react';
+import { Campaigns, Channels, LanguageTabs, Preview, filled } from './Messaging';
 import {
   Bell,
   Mail,
@@ -37,7 +37,8 @@ const states = {
   skipped: 'Ignorada',
 };
 const channels = { email: Mail, whatsapp: MessagesSquare, crm: Plug, inbox: Bell };
-const tabs = ['Mensagens', 'Regras', 'Check-in', 'Pesquisas', 'Calendários', 'Integrações','E-mail e WhatsApp'];
+const receipts = { sent: 'Enviada', delivered: 'Entregue', read: 'Lida', failed: 'Não entregue' };
+const tabs = ['Mensagens', 'Regras', 'Check-in', 'Pesquisas', 'Calendários', 'Campanhas', 'Canais'];
 function Summary({ items }) {
   return (
     <div className="kpis">
@@ -155,13 +156,13 @@ function Logs({ model, save }) {
                 <tr key={j.id}>
                   <td data-label="Assunto">
                     <b>{j.title}</b>
-                    <small>#{j.booking.slice(0, 8)}</small>
+                    <small>{j.booking ? '#' + j.booking.slice(0, 8) : j.kind === 'campaign' ? 'Campanha' : 'Aviso'}</small>
                   </td>
                   <td data-label="Destinatário">{users[j.recipient]?.name}<small>{j.audience||'Viajante'}</small></td>
                   <td data-label="Canal">{names[j.channel]}</td>
                   <td data-label="Situação">
                     <span className={'badge ' + (trouble(j) || j.state === 'skipped' ? 'off' : '')}>
-                      {states[j.state]}
+                      {receipts[j.receipt] || states[j.state]}
                     </span>
                   </td>
                   <td data-label="Horário">
@@ -186,13 +187,13 @@ function Logs({ model, save }) {
         )}
         <p className="method">
           Até 1.500 mensagens. O horário de Brasília indica o próximo envio ou a última atualização.
-          Aceite pelo serviço não confirma leitura.
+          No WhatsApp, a situação mostra entrega e leitura. No e-mail, mostra o aceite do servidor.
         </p>
       </section>
       {picked && (
         <Modal kind="ops editbox" title={picked.title} close={close}>
           <p>
-            {names[picked.channel]} · {states[picked.state]} · {users[picked.recipient]?.name}
+            {names[picked.channel]} · {receipts[picked.receipt] || states[picked.state]} · {users[picked.recipient]?.name}
           </p>
           <p>
             {
@@ -228,15 +229,12 @@ function Logs({ model, save }) {
     </>
   );
 }
-function Rules({ model, save, financial=false }) {
-  const [rule, pick] = useState(null);
-  const [audience,setAudience]=useState('Viajante');
-  const [example,preview]=useState(null);
+function Rules({ model, save }) {
+  const [rule, pick] = useState(null),
+    [audience, setAudience] = useState('Viajante');
   const {
-    data: { rules, names },
-    busy,
+    data: { rules, names, channels: status },
     setError,
-    error,
   } = model;
   const close = () => {
     pick(null);
@@ -246,105 +244,134 @@ function Rules({ model, save, financial=false }) {
     <>
       <section className="box">
         <header>
-          <h2>{financial?'Avisos de pagamento':'Regras de comunicação'}</h2>
+          <h2>Regras de comunicação</h2>
         </header>
-        {financial&&<>
-          <p>Os avisos acompanham os eventos da reserva. Promoções ficam fora deste fluxo. Cada pessoa autoriza os canais em <a href="/viajante?preferencias=1">Preferências de contato</a>.</p>
-          <div className="controls">{['Viajante','Anfitrião','Financeiro'].map(a=><button key={a} className={a===audience?'primary':''} onClick={()=>setAudience(a)}>{a}</button>)}</div>
-          <p className="method">{model.data.live?'Canais conforme a configuração do servidor.':'Modo de prévia. Nenhum envio externo.'} A confirmação do Pix depende da conferência do crédito. Cartão depende de integração.</p>
-        </>}
-        {rules.filter(r=>financial?r.audience===audience:!r.audience).map((r) => (
-          <div className="flow-row" key={r.kind}>
-            <div>
-              <b>{r.title}</b>
-              {financial&&<><small>{r.body}</small><small>{r.kind} · {r.template||'Modelo Meta não associado'}</small>
-                <button onClick={()=>preview(r)}>Prévia dos canais</button></>}
-              <small>
-                {['reminder', 'checkin', 'checkout'].includes(r.kind)
-                  ? r.days + ' dia(s) antes ' + (r.kind === 'checkout' ? 'da saída' : 'da entrada')
-                  : r.kind === 'survey'
-                    ? 'Depois da saída'
-                    : 'Ao registrar o evento'}
-              </small>
-            </div>
-            <div className="channel-tags">
-              {Object.entries(channels).map(
-                ([k, Icon]) =>
-                  (!financial||['email','whatsapp'].includes(k))&&(k === 'inbox' || !!r[k]) && (
-                    <span title={names[k]} key={k}>
-                      <Icon size={16} />
-                      {names[k]}
-                    </span>
-                  ),
-              )}
-            </div>
-            <span className={'badge ' + (r.enabled ? '' : 'off')}>
-              {r.enabled ? 'Ativa' : 'Pausada'}
-            </span>
-            <button onClick={() => pick(r)}>Editar</button>
-          </div>
-        ))}
-        <p className="method">
-          A caixa interna acompanha as regras ativas. O envio externo depende da configuração e das
-          preferências do destinatário. Uma regra pausada ignora os eventos que vencem durante a pausa.
+        <p>
+          Cada mensagem sai no idioma em que a pessoa usa o site. E-mails de reserva vão para todos, e cada um pode desligar. WhatsApp vai só para quem autorizou.
         </p>
-      </section>
-      {example&&<Preview item={example} close={()=>preview(null)}/>}
-      {rule && (
-        <Modal kind="ops editbox" title={rule.title} close={close}>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              if (
-                await save({
-                  action: 'routine',
-                  kind: rule.kind,
-                  days: Number(f.get('days')),
-                  body: f.get('body'),
-                  enabled: f.has('enabled'),
-                  email: f.has('email'),
-                  whatsapp: f.has('whatsapp'),
-                  crm: f.has('crm'),
-                })
-              )
-                close();
-            }}
-          >
-            <label className="check">
-              <input type="checkbox" name="enabled" defaultChecked={!!rule.enabled} />
-              Regra ativa
-            </label>
-            {['reminder', 'checkin', 'checkout'].includes(rule.kind) && (
-              <label>
-                Dias de antecedência
-                <input name="days" type="number" min="0" max="30" required defaultValue={rule.days} />
-              </label>
-            )}
-            <label>
-              Mensagem
-              <textarea name="body" required rows="5" maxLength="700" defaultValue={rule.body} />
-            </label>
-            <small>
-              {financial?'Campos disponíveis — {nome}, {imovel}, {codigo}, {valor}, {metodo}':'Campos disponíveis — {nome}, {imovel}, {entrada}, {saida}, {codigo}, {total}, {saldo}'}
-            </small>
-            <b>Canais externos</b>
-            <div className="controls">
-              {(rule.kind.startsWith('notice_')?['email','whatsapp']:['email', 'whatsapp', 'crm']).map((k) => (
-                <label className="check" key={k}>
-                  <input type="checkbox" name={k} defaultChecked={!!rule[k]} />
-                  {names[k]}
-                </label>
-              ))}
-            </div>
-            {error && <p role="alert">{error}</p>}
-            <button disabled={busy} className="primary">
-              Salvar regra
+        <div className="lang-tabs" role="group" aria-label="Quem recebe">
+          {['Viajante', 'Anfitrião', 'Equipe'].map((a) => (
+            <button key={a} aria-pressed={a === audience} onClick={() => setAudience(a)}>
+              {a}
             </button>
-          </form>
-        </Modal>
-      )}
+          ))}
+        </div>
+        {rules
+          .filter((r) => r.audience === audience)
+          .sort((a, b) => a.money - b.money)
+          .map((r) => (
+            <div className="flow-row" key={r.kind}>
+              <div>
+                <b>{r.title}</b>
+                <small>{r.body}</small>
+                {['reminder', 'checkin', 'checkout'].includes(r.kind) && (
+                  <small>{r.days + ' dia(s) antes ' + (r.kind === 'checkout' ? 'da saída' : 'da entrada')}</small>
+                )}
+              </div>
+              <div className="channel-tags">
+                {Object.entries(channels).map(
+                  ([k, Icon]) =>
+                    (k === 'inbox' ? r.audience === 'Viajante' && !r.kind.startsWith('notice_') && !r.kind.startsWith('chat_') : !!r[k] && (k !== 'crm' || (status.crm.on && r.audience === 'Viajante' && !r.kind.startsWith('notice_')))) && (
+                      <span title={names[k]} key={k}>
+                        <Icon size={16} />
+                        {names[k]}
+                      </span>
+                    ),
+                )}
+              </div>
+              <span className={'badge ' + (r.enabled ? '' : 'off')}>{r.enabled ? 'Ativa' : 'Pausada'}</span>
+              <button onClick={() => pick(r)}>Editar</button>
+            </div>
+          ))}
+        <p className="method">Uma regra pausada ignora os eventos que vencem durante a pausa.</p>
+      </section>
+      {rule && <RuleEditor key={rule.kind} rule={rule} model={model} save={save} close={close} />}
     </>
+  );
+}
+function RuleEditor({ rule, model, save, close }) {
+  const { names, samples, openLabel } = model.data;
+  const list = ['pt', 'en', 'es'].filter((l) => l === 'pt' || rule.titles[l]);
+  const [lang, setLang] = useState('pt'),
+    [texts, setTexts] = useState(rule.texts),
+    [view, setView] = useState('email');
+  const guest = rule.audience === 'Viajante' && !/^(notice|chat)_/.test(rule.kind);
+  const text = texts[lang] || texts.pt;
+  const shown = texts[lang] ? lang : 'pt';
+  return (
+    <Modal kind="ops editbox campaign-box" title={rule.title} close={close}>
+      <form
+        className="campaign-edit"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          if (
+            await save({
+              action: 'routine',
+              kind: rule.kind,
+              days: Number(f.get('days') || 0),
+              body: texts.pt,
+              en: texts.en,
+              es: texts.es,
+              enabled: f.has('enabled'),
+              email: f.has('email'),
+              whatsapp: f.has('whatsapp'),
+              crm: guest ? f.has('crm') : !!rule.crm,
+            })
+          )
+            close();
+        }}
+      >
+        <div className="campaign-fields">
+          <label className="check">
+            <input type="checkbox" name="enabled" defaultChecked={!!rule.enabled} />
+            Regra ativa
+          </label>
+          {['reminder', 'checkin', 'checkout'].includes(rule.kind) && (
+            <label>
+              Dias de antecedência
+              <input name="days" type="number" min="0" max="30" required defaultValue={rule.days} />
+            </label>
+          )}
+          {list.length > 1 && <LanguageTabs value={lang} onChange={setLang} list={list} marks={{ en: !texts.en, es: !texts.es }} />}
+          <label>
+            Mensagem
+            <textarea rows="5" maxLength="700" required={lang === 'pt'} value={texts[lang] || ''} onChange={(e) => setTexts({ ...texts, [lang]: e.target.value })} />
+            <small>
+              Campos: {rule.fields.map((k) => '{' + k + '}').join(', ')}
+              {lang !== 'pt' && !texts[lang] ? '. Sem texto neste idioma, a pessoa recebe em português.' : ''}
+            </small>
+          </label>
+          <b>Por onde sai</b>
+          <div className="controls">
+            {(guest ? ['email', 'whatsapp', 'crm'] : ['email', 'whatsapp']).map((k) => (
+              <label className="check" key={k}>
+                <input type="checkbox" name={k} defaultChecked={!!rule[k]} />
+                {names[k]}
+              </label>
+            ))}
+          </div>
+          <p className="method">Texto novo no WhatsApp precisa de aprovação da Meta. Envie em Canais. Até lá, vale o texto já aprovado.</p>
+          {model.error && <p role="alert">{model.error}</p>}
+          <button disabled={model.busy} className="primary">
+            Salvar regra
+          </button>
+        </div>
+        <div className="rule-preview">
+          <div className="lang-tabs" role="group" aria-label="Prévia">
+            {['email', 'whatsapp'].map((k) => (
+              <button type="button" key={k} aria-pressed={view === k} onClick={() => setView(k)}>
+                {names[k]}
+              </button>
+            ))}
+          </div>
+          <Preview
+            channel={view}
+            content={{ lang: shown, title: rule.titles[shown], text: filled(text, samples[shown]), button: openLabel[shown], path: { Viajante: '/viajante', Anfitrião: '/anfitriao', Equipe: '/admin' }[rule.audience] }}
+          />
+        </div>
+      </form>
+    </Modal>
   );
 }
 function Reviews({ model, save }) {
@@ -625,41 +652,6 @@ function Calendars({ model, save, stay }) {
     </>
   );
 }
-function Connections({ data }) {
-  const descriptions = {
-    email: 'Resend · usa o e-mail cadastrado e a autorização do destinatário.',
-    whatsapp: (data.meta?'Meta Cloud API':data.ready.whatsapp?'Twilio':'Meta Cloud API ou Twilio')+' · requer autorização e modelo aprovado.',
-    crm: 'Webhook assinado · envia os eventos da reserva ao sistema conectado.',
-  };
-  return (
-    <section className="box">
-      <header>
-        <h2>Canais de saída</h2>
-        <span className="badge">{data.live ? 'Envio externo habilitado' : 'Modo de simulação'}</span>
-      </header>
-      {Object.entries(descriptions).map(([key, text]) => {
-        const Icon = channels[key];
-        return (
-          <div className="feedback-row" key={key}>
-            <div>
-              <b>
-                <Icon size={17} /> {data.names[key]}
-              </b>
-              <small>{text}</small>
-            </div>
-            <span className={'badge ' + (data.ready[key] ? '' : 'off')}>
-              {data.ready[key] ? 'Configurado' : 'Não configurado'}
-            </span>
-          </div>
-        );
-      })}
-      <p className="method">
-        A configuração é feita no servidor. Para evitar envios indevidos, anúncios de exemplo e mensagens
-        já simuladas nunca disparam comunicações externas.
-      </p>
-    </section>
-  );
-}
 export function Automation() {
   const { data: admin, setNotice, refresh } = useAdmin();
   const model = useMessages(true, admin);
@@ -685,7 +677,7 @@ export function Automation() {
   return (
     <div className="desk-pay auto-panel">
       <section className="paynav">
-        {tabs.filter(t=>t!==tabs[6]||data.financial).map((t) => (
+        {tabs.map((t) => (
           <button
             key={t}
             aria-current={tab === t ? 'page' : undefined}
@@ -697,7 +689,7 @@ export function Automation() {
             {t}
           </button>
         ))}
-        <span>{data.live ? 'Canais ativos conforme configuração' : 'Envio externo desligado'}</span>
+        <span>{{ off: 'Envio em simulação', test: 'Teste com a equipe', live: 'Envio ativo' }[data.channels.mode]}</span>
       </section>
       {error && <p role="alert">{error}</p>}
       {tab === tabs[0] && (
@@ -753,22 +745,8 @@ export function Automation() {
       )}
       {tab === tabs[3] && <Reviews model={model} save={save} />}
       {tab === tabs[4] && <Calendars model={model} save={save} stay={stay} key={stay} />}
-      {tab === tabs[5] && <Connections data={data} />}
-      {tab === tabs[6] && data.financial && <Rules financial model={model} save={save} />}
+      {tab === tabs[5] && <Campaigns model={model} say={setNotice} />}
+      {tab === tabs[6] && <Channels model={model} say={setNotice} />}
     </div>
   );
-}
-
-function Preview({item,close}){
-  const values={metodo:'Pix',valor:'R$ 420,00',imovel:'Casa do Lago',nome:'Marina',codigo:'VH123456',entrada:'12/08',saida:'15/08',saldo:'R$ 0,00',total:'R$ 420,00'};
-  const link=location.origin+({'Viajante':'/viajante?aba=pagamentos','Anfitrião':'/anfitriao?aba=ganhos','Financeiro':'/admin?aba=financeiro'}[item.audience]);
-  const content={title:item.title,text:item.body.replace(/\{(\w+)\}/g,(_,key)=>values[key]||'')};
-  return <Modal title={'Prévia · '+item.audience} kind="ops editbox" close={close}>
-    <p>Dados de exemplo. Nenhuma mensagem será enviada.</p>
-    <h3>E-mail</h3>
-    <iframe sandbox="" title="Exemplo de e-mail" style={{width:'100%',height:420,border:0}} srcDoc={emailHtml(content,link,location.origin+'/viajante?preferencias=1')}/>
-    <h3>WhatsApp · conteúdo do modelo</h3>
-    <div className="sample" style={{background:'#e4f6ec',padding:18,overflowWrap:'anywhere'}}><b>{item.title}</b><p>{content.text}</p><small>{link}</small></div>
-    <p>A apresentação depende do modelo aprovado no WhatsApp.</p>
-  </Modal>
 }

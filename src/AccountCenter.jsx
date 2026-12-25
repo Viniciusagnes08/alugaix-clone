@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BadgeCheck,
+  BellRing,
   Copy,
   Download,
   KeyRound,
@@ -12,10 +13,12 @@ import {
   UserRound,
 } from 'lucide-react';
 import { request, useSite } from './Store';
+import { ContactPreferences } from './ContactPreferences';
 
 const tabs = [
   ['perfil', 'Perfil', UserRound],
   ['seguranca', 'Segurança', ShieldCheck],
+  ['avisos', 'Avisos', BellRing],
   ['privacidade', 'Privacidade', KeyRound],
 ];
 
@@ -468,6 +471,7 @@ export default function AccountCenter({ navigate, next }) {
       <div className="account-body">
         {tab === 'perfil' && <Profile />}
         {tab === 'seguranca' && <Security />}
+        {tab === 'avisos' && <ContactPreferences />}
         {tab === 'privacidade' && <Privacy navigate={navigate} />}
       </div>
     </main>

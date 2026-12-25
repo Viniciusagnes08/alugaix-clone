@@ -1,59 +1,12 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
-import {additional,targets,roles,routes,installDelivery,planDelivery,renderDelivery} from './payment-delivery.js';
-import { methods } from './src/billing.js';
-import { allowed, record } from './admin.js';
+import { installDelivery, planDelivery, noticeOf, isNotice } from './payment-delivery.js';
+import { accountAccess, allowed, record } from './admin.js';
 import { summarize } from './src/billing.js';
 import { todayISO, addDays } from './src/rules.js';
-import { money } from './src/data.js';
-import { br } from './src/reports.js';
-import { channels } from './channels.js';
+import { catalog, audiences, fieldsFor, fill, formats, languages, openLabel, samples, textFor } from './message-texts.js';
 import { calendars } from './calendar-sync.js';
 
-const rules = {
-  ...additional,
-  confirmed: [
-    'Reserva confirmada',
-    'Sua estadia em {imovel} foi confirmada para {entrada} a {saida}. Total de {total}.',
-    0,
-  ],
-  changed: [
-    'Reserva atualizada',
-    'Sua reserva em {imovel} mudou. Confira o período de {entrada} a {saida} e o total de {total}.',
-    0,
-  ],
-  cancelled: [
-    'Reserva cancelada',
-    'A reserva de {entrada} a {saida} em {imovel} foi cancelada. Consulte o histórico financeiro em Minhas viagens.',
-    0,
-  ],
-  reminder: [
-    'Lembrete de pagamento',
-    'Sua estadia em {imovel} começa em {entrada}. O saldo em aberto é {saldo}. Confira os pagamentos em Minhas viagens.',
-    3,
-  ],
-  checkin: [
-    'Prepare seu check-in',
-    'Sua entrada em {imovel} está prevista para {entrada}, a partir das 15h. Consulte as orientações em Minhas viagens.',
-    1,
-  ],
-  checkout: [
-    'Lembrete de saída',
-    'O check-out de {imovel} é até as 10h de {saida}. Confira seus pertences antes de sair.',
-    1,
-  ],
-  survey: [
-    'Como foi sua estadia?',
-    'Avalie sua experiência em {imovel} de 1 a 5 em Minhas viagens. Seu comentário será enviado à equipe.',
-    0,
-  ],
-  payment: [
-    'Pagamento recebido',
-    'Registramos um pagamento de {valor} para {imovel}. Consulte o histórico em Minhas viagens.',
-    0,
-  ],
-  refund: ['Estorno registrado', 'O estorno de {valor} da sua reserva em {imovel} foi registrado.', 0],
-};
 export function migrateAutomation(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS guest_options(user INTEGER PRIMARY KEY REFERENCES users,email INTEGER NOT NULL,whatsapp INTEGER NOT NULL,phone TEXT,changed INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS guest_guides(stay INTEGER PRIMARY KEY REFERENCES listings,body TEXT NOT NULL);
@@ -86,72 +39,93 @@ export function migrateAutomation(db) {
  CREATE INDEX IF NOT EXISTS outboxRecipient ON outbox(recipient,state);`);
   installDelivery(db);
   const add = db.prepare('INSERT OR IGNORE INTO routines(kind,body,days) VALUES(?,?,?)');
-  for (const [key, [, body, days]] of Object.entries(rules)) add.run(key, body, days);
+  for (const [kind, { body, days }] of Object.entries(catalog)) add.run(kind, body, days);
+}
+// Notices that do not belong to a booking: chat, listings, contact form and campaigns.
+export function migrateDirect(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS direct_jobs(id TEXT PRIMARY KEY,kind TEXT NOT NULL,source TEXT NOT NULL,recipient INTEGER NOT NULL REFERENCES users,channel TEXT NOT NULL,data TEXT NOT NULL,
+   created INTEGER NOT NULL,due INTEGER NOT NULL,state TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,info TEXT,body TEXT,remote TEXT,receipt TEXT,updated INTEGER NOT NULL,UNIQUE(kind,source,recipient,channel));
+  CREATE INDEX IF NOT EXISTS direct_due ON direct_jobs(state,due);
+  CREATE INDEX IF NOT EXISTS direct_remote ON direct_jobs(remote) WHERE remote IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS direct_person ON direct_jobs(recipient,kind,updated);
+  CREATE TABLE IF NOT EXISTS message_events(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,ref TEXT NOT NULL);
+  CREATE TRIGGER IF NOT EXISTS listing_new_review AFTER INSERT ON listings WHEN json_extract(NEW.data,'$.review')=1 BEGIN
+   INSERT INTO message_events(kind,ref) VALUES('listing_review',NEW.id); END;
+  CREATE TRIGGER IF NOT EXISTS listing_back_review AFTER UPDATE OF data ON listings WHEN coalesce(json_extract(OLD.data,'$.review'),0)=0 AND json_extract(NEW.data,'$.review')=1 BEGIN
+   INSERT INTO message_events(kind,ref) VALUES('listing_review',NEW.id); END;
+  CREATE TRIGGER IF NOT EXISTS listing_released AFTER UPDATE OF data ON listings WHEN json_extract(OLD.data,'$.review')=1 AND coalesce(json_extract(NEW.data,'$.review'),0)=0 BEGIN
+   INSERT INTO message_events(kind,ref) VALUES('listing_approved',NEW.id); END;
+  CREATE TRIGGER IF NOT EXISTS contact_arrived AFTER INSERT ON contact_messages BEGIN
+   INSERT INTO message_events(kind,ref) VALUES('contact_new',NEW.id); END;`);
 }
 const localTime = (date, hour) =>
   Date.parse(date + 'T' + String(hour).padStart(2, '0') + ':00:00-03:00');
 const afterStay = (r, now) => !!r.departure || now >= localTime(r.end, 10);
 const ended = (r, now) => !r.cancelled && afterStay(r, now);
 const names = { inbox: 'Minhas viagens', email: 'E-mail', whatsapp: 'WhatsApp', crm: 'CRM' };
-const loaded = `SELECT b.*,j.rev,j.kind AS event,j.changed,l.data,u.email AS address,u.name,u.disabled,u.pending,
- coalesce(p.email,0) AS mailOpt,coalesce(p.whatsapp,0) AS waOpt,p.phone AS number
- FROM bookings b JOIN journeys j ON j.booking=b.id JOIN listings l ON l.id=b.stayId JOIN users u ON u.id=b.user LEFT JOIN guest_options p ON p.user=b.user`;
-export function automation({
-  db,
-  transaction,
-  api,
-  fail,
-  env = process.env,
-  clock = Date.now,
-  send,
-  fetchCalendar,
-}) {
+const external = ['email', 'whatsapp'];
+const hour = 3600000;
+const loaded = `SELECT b.*,j.rev,j.kind AS event,j.changed,l.data,u.email AS address,u.name,c.owner
+ FROM bookings b JOIN journeys j ON j.booking=b.id JOIN listings l ON l.id=b.stayId JOIN users u ON u.id=b.user LEFT JOIN contracts c ON c.booking=b.id`;
+// Without a saved choice, booking e-mails go out and WhatsApp does not: Meta asks for an opt-in.
+const reader = `SELECT u.id,u.name,u.email,u.lang,u.admin,u.disabled,u.pending,coalesce(o.phone,'') AS phone,coalesce(o.email,1) AS wants_email,coalesce(o.whatsapp,0) AS wants_whatsapp,
+ coalesce(o.offers_email,0) AS offers_email,coalesce(o.offers_whatsapp,0) AS offers_whatsapp,EXISTS(SELECT 1 FROM verified_emails v WHERE v.user=u.id AND v.email=u.email) AS verified
+ FROM users u LEFT JOIN guest_options o ON o.user=u.id WHERE u.id=?`;
+const labels = {
+  pt: { imovel: 'Imóvel', entrada: 'Entrada', saida: 'Saída', total: 'Total', saldo: 'Saldo em aberto', valor: 'Valor', metodo: 'Forma', codigo: 'Reserva', nome: 'Hóspede' },
+  en: { imovel: 'Place', entrada: 'Check-in', saida: 'Check-out', total: 'Total', saldo: 'Open balance', valor: 'Amount', metodo: 'Method', codigo: 'Booking', nome: 'Guest' },
+  es: { imovel: 'Alojamiento', entrada: 'Entrada', saida: 'Salida', total: 'Total', saldo: 'Saldo pendiente', valor: 'Valor', metodo: 'Forma', codigo: 'Reserva', nome: 'Huésped' },
+};
+const methods = {
+  pt: { PIX: 'Pix', BANK: 'Transferência', CREDIT_CARD: 'Cartão', CASH: 'Dinheiro' },
+  en: { PIX: 'Pix', BANK: 'Bank transfer', CREDIT_CARD: 'Card', CASH: 'Cash' },
+  es: { PIX: 'Pix', BANK: 'Transferencia', CREDIT_CARD: 'Tarjeta', CASH: 'Efectivo' },
+};
+const factsFor = (kind) =>
+  isNotice(kind) || ['payment', 'refund'].includes(kind) ? ['codigo', 'imovel', 'metodo', 'valor']
+    : kind === 'reminder' ? ['imovel', 'entrada', 'saida', 'saldo']
+    : /^host_/.test(kind) ? ['imovel', 'nome', 'entrada', 'saida', 'total']
+    : ['confirmed', 'changed', 'cancelled'].includes(kind) ? ['imovel', 'entrada', 'saida', 'total', 'codigo']
+    : kind === 'checkin' ? ['imovel', 'entrada', 'saida'] : [];
+export function automation({ db, transaction, api, fail, env = process.env, clock = Date.now, fetchCalendar, channels, campaigns }) {
   const cal = calendars({ db, transaction, env, clock, fetchCalendar });
-  const transport = channels(env, send);
   const settings = () =>
     db
       .prepare('SELECT * FROM routines')
       .all()
-      .map((r) => ({ ...r, title: rules[r.kind][0], audience:roles[targets[r.kind]], template:transport.templateFor(r.kind) }));
+      .filter((r) => catalog[r.kind])
+      .map((r) => {
+        const c = catalog[r.kind];
+        const texts = Object.fromEntries(languages.filter((l) => l === 'pt' || c[l]).map((l) => [l, l === 'pt' ? r.body : r[l] || (r.body === c.body ? c[l][1] : '')]));
+        return { ...r, title: c.title, audience: audiences[c.audience], money: !!c.money, fields: fieldsFor(r.kind), texts, titles: { pt: c.title, en: c.en?.[0], es: c.es?.[0] } };
+      });
   const moves = (id) => db.prepare("SELECT * FROM movements WHERE booking=? AND kind='charge'").all(id);
   const situation = (r) =>
     summarize({ ...r, commission: 0, deposit: 0 }, moves(r.id), todayISO(new Date(clock())));
   const machine = (b) => db.prepare(loaded + ' WHERE b.id=?').get(b);
   const feedback = (b) => db.prepare('SELECT * FROM feedback WHERE booking=?').get(b);
   const save =
-    db.prepare(`INSERT INTO outbox(id,booking,recipient,rev,kind,channel,source,scheduled,due,state,updated,live) VALUES(?,?,?,?,?,?,?,?,?,'waiting',?,?)
+    db.prepare(`INSERT INTO outbox(id,booking,recipient,rev,kind,channel,source,scheduled,due,state,updated,live) VALUES(?,?,?,?,?,?,?,?,?,'waiting',?,0)
  ON CONFLICT(booking,rev,kind,channel,source) DO UPDATE SET scheduled=excluded.scheduled,due=excluded.due WHERE outbox.state='waiting' AND outbox.scheduled<>excluded.scheduled`);
   function plan() {
     const now = clock(),
       config = Object.fromEntries(settings().map((x) => [x.kind, x]));
-    db.prepare(
-      "UPDATE outbox SET state='check',info='Envio interrompido. Confira o provedor.' WHERE state='sending' AND updated<?",
-    ).run(now - 120000);
+    for (const table of ['outbox', 'direct_jobs'])
+      db.prepare(`UPDATE ${table} SET state='check',info='Envio interrompido. Confira o provedor.' WHERE state='sending' AND updated<?`).run(now - 120000);
     db.prepare(
       "UPDATE outbox SET state='skipped',info='Reserva alterada' WHERE state IN ('waiting','retry') AND rev>0 AND NOT EXISTS (SELECT 1 FROM journeys WHERE booking=outbox.booking AND rev=outbox.rev)",
     ).run();
     function enqueue(r, kind, when, source = '') {
-      const demo = !!JSON.parse(r.data).demo;
-      for (const channel of additional[kind]?['email','whatsapp']:Object.keys(names)) {
-        const active = transport.live && !demo && transport.available(channel,kind) && config[kind].enabled && config[kind][channel];
-        save.run(
-          randomUUID(),
-          r.id,
-          r.user,
-          source ? 0 : r.rev,
-          kind,
-          channel,
-          source,
-          when,
-          when,
-          now,
-          active ? 1 : 0,
-        );
-      }
+      const inside = catalog[kind].audience === 'guest' && !isNotice(kind);
+      for (const channel of [...(inside ? ['inbox'] : []), ...external, ...(inside && channels.ready('crm') ? ['crm'] : [])])
+        save.run(randomUUID(), r.id, r.user, source ? 0 : r.rev, kind, channel, source, when, when, now);
     }
     // Only replan reservations affected by a booking change or new reminder timing.
     for (const r of db.prepare(loaded + ' JOIN journey_pending q ON q.booking=b.id').all()) {
-      if (r.event !== 'existing') enqueue(r, r.event, r.changed);
+      if (r.event !== 'existing') {
+        enqueue(r, r.event, r.changed);
+        if (r.owner && r.owner !== r.user) enqueue({ ...r, user: r.owner }, 'host_' + r.event, r.changed);
+      }
       if (!r.cancelled && !(r.event === 'existing' && localTime(r.end, 10) < r.changed)) {
         for (const [kind, date, hour] of [
           ['reminder', r.start, 9],
@@ -175,53 +149,111 @@ export function automation({
         enqueue(r, notice.kind, Date.parse(notice.created), notice.source);
     }
     db.exec('DELETE FROM movement_notices');
-    planDelivery(db,enqueue,now);
+    planDelivery(db, enqueue, now);
+    planDirect(now);
+    campaigns.plan();
+  }
+  function planDirect(now) {
+    const add = db.prepare("INSERT OR IGNORE INTO direct_jobs(id,kind,source,recipient,channel,data,created,due,state,updated) VALUES(?,?,?,?,?,?,?,?,'waiting',?)");
+    const put = (kind, source, user, values) => {
+      for (const channel of external) add.run(randomUUID(), kind, source, user, channel, JSON.stringify(values), now, now, now);
+    };
+    const team = (...modules) =>
+      db.prepare('SELECT id,admin,master,grants FROM users WHERE admin=1 AND disabled=0 AND pending=0').all().filter((u) => modules.some((m) => allowed(accountAccess(u), m)));
+    for (const e of db.prepare('SELECT * FROM message_events').all()) {
+      if (e.kind === 'contact_new') {
+        const m = db.prepare('SELECT name FROM contact_messages WHERE id=?').get(e.ref);
+        if (m) for (const u of team('usuarios', 'hospedes', 'proprietarios')) put(e.kind, e.ref, u.id, { nome: m.name });
+        continue;
+      }
+      const l = db.prepare('SELECT l.id,l.owner,l.data,u.name FROM listings l JOIN users u ON u.id=l.owner WHERE l.id=?').get(Number(e.ref));
+      if (!l) continue;
+      const values = { nome: l.name, imovel: JSON.parse(l.data).name };
+      for (const id of e.kind === 'listing_approved' ? [l.owner] : team('imoveis').map((u) => u.id)) put(e.kind, l.id + ':' + e.id, id, values);
+    }
+    db.exec('DELETE FROM message_events');
+    // One notice per batch of unread messages, after a few minutes: whoever is chatting is not disturbed.
+    const unread = db.prepare(`SELECT min(m.id) AS first,min(m.ts) AS since,t.id,t.guest,t.host,l.data,CASE WHEN m.sender=t.guest THEN t.host ELSE t.guest END AS reader
+      FROM chat_messages m JOIN threads t ON t.id=m.thread JOIN listings l ON l.id=t.stay WHERE m.seen=0 AND m.ts>? GROUP BY t.id,m.sender HAVING min(m.ts)<?`).all(now - 24 * hour, now - 180000);
+    for (const m of unread) {
+      const stay = JSON.parse(m.data);
+      if (!stay.demo) put(m.reader === m.host ? 'chat_host' : 'chat_guest', m.id + ':' + m.first, m.reader, { nome: db.prepare('SELECT name FROM users WHERE id=?').get(m.guest).name, imovel: stay.name });
+    }
+  }
+  const ownPhoto = (stay) => (/^\/api\/photos\//.test(stay.photos?.[0]) ? channels.base + stay.photos[0] : '');
+  // Checks the booking again at the time of sending: what changed since then is not announced.
+  function subject(job, r) {
+    const now = clock();
+    if (!r) return { skip: 'Reserva alterada' };
+    if (isNotice(job.kind)) return noticeOf(db, job, r);
+    const forHost = job.kind.startsWith('host_');
+    if ((forHost ? r.owner : r.user) !== job.recipient || (job.rev && job.rev !== r.rev)) return { skip: 'Reserva alterada' };
+    const kind = forHost ? job.kind.slice(5) : job.kind;
+    if (!job.source && kind !== 'cancelled' && r.cancelled) return { skip: 'Reserva cancelada' };
+    if (['confirmed', 'changed', 'checkout', 'checkin', 'reminder'].includes(kind) && afterStay(r, now)) return { skip: 'Estadia encerrada' };
+    if (['checkin', 'reminder'].includes(kind) && (r.arrival || now >= localTime(r.start, 15))) return { skip: 'Entrada iniciada' };
+    if (kind === 'reminder') {
+      const s = situation(r);
+      if (db.prepare("SELECT 1 FROM pix_orders p JOIN movements m ON m.id=p.movement WHERE m.booking=? AND m.state='pending' AND p.reported IS NOT NULL").get(r.id)) return { skip: 'Pix informado em conferência' };
+      if (!s.due || s.review) return { skip: 'Sem saldo exigível' };
+    }
+    if (kind === 'survey' && (feedback(r.id) || !ended(r, now))) return { skip: 'Pesquisa respondida ou indisponível' };
+    const tx = job.source && moves(r.id).find((x) => x.id === job.source);
+    if (job.channel !== 'inbox' && kind === 'payment' && r.cancelled) return { skip: 'Reserva cancelada' };
+    if (kind === 'payment' && tx?.state !== 'paid') return { skip: 'Recebimento não vigente' };
+    if (kind === 'refund' && tx?.state !== 'refunded') return { skip: 'Estorno não vigente' };
+    return { tx };
+  }
+  function compose(kind, person, values, extra = {}) {
+    const lang = catalog[kind].audience === 'admin' ? 'pt' : languages.includes(person.lang) ? person.lang : 'pt';
+    const text = textFor(kind, db.prepare('SELECT * FROM routines WHERE kind=?').get(kind), lang),
+      said = values(text.lang);
+    return {
+      kind,
+      lang: text.lang,
+      title: text.title,
+      text: fill(text.body, said),
+      values: said,
+      path: catalog[kind].path,
+      facts: factsFor(kind).filter((k) => said[k]).map((k) => [labels[text.lang][k], said[k]]),
+      ...extra,
+    };
+  }
+  // Is this person reachable by this channel, and did they allow it?
+  function refusal(person, channel) {
+    if (!person || person.disabled || person.pending) return 'Conta inativa ou convite pendente';
+    if (channel === 'email' && !person.wants_email) return 'Canal não autorizado pela pessoa';
+    if (channel === 'email' && !person.verified && !person.admin) return 'E-mail ainda não confirmado';
+    if (channel === 'whatsapp' && (!person.wants_whatsapp || !person.phone)) return 'Canal não autorizado pela pessoa';
+    return '';
   }
   function render(job) {
     const r = machine(job.booking),
-      rule = db.prepare('SELECT * FROM routines WHERE kind=?').get(job.kind);
-    const now = clock(),
-      channel = job.channel;
-    if(additional[job.kind])return renderDelivery(db,job,r,rule);
-    if (!r || r.user !== job.recipient || (job.rev && job.rev !== r.rev))
-      return { skip: 'Reserva alterada' };
-    if (!rule.enabled || (channel !== 'inbox' && !rule[channel])) return { skip: 'Regra desativada' };
-    if (r.disabled || (r.pending && channel !== 'crm'))
-      return { skip: 'Conta inativa ou convite pendente' };
-    const stay = JSON.parse(r.data),
+      rule = db.prepare('SELECT * FROM routines WHERE kind=?').get(job.kind),
+      { skip, tx } = subject(job, r);
+    if (skip) return { skip };
+    if (!rule?.enabled || (job.channel !== 'inbox' && !rule[job.channel])) return { skip: 'Regra desativada' };
+    const person = db.prepare(reader).get(job.recipient),
+      stay = JSON.parse(r.data),
       s = situation(r);
-    if (!job.source && job.kind !== 'cancelled' && r.cancelled) return { skip: 'Reserva cancelada' };
-    if (
-      ['confirmed', 'changed', 'checkout', 'checkin', 'reminder'].includes(job.kind) &&
-      afterStay(r, now)
-    )
-      return { skip: 'Estadia encerrada' };
-    if (['checkin', 'reminder'].includes(job.kind) && (r.arrival || now >= localTime(r.start, 15)))
-      return { skip: 'Entrada iniciada' };
-    if(job.kind==='reminder'&&db.prepare("SELECT 1 FROM pix_orders p JOIN movements m ON m.id=p.movement WHERE m.booking=? AND m.state='pending' AND p.reported IS NOT NULL").get(r.id))return {skip:'Pix informado em conferência'};
-    if (job.kind === 'reminder' && (!s.due || s.review)) return { skip: 'Sem saldo exigível' };
-    if (job.kind === 'survey' && (feedback(r.id) || !ended(r, now)))
-      return { skip: 'Pesquisa respondida ou indisponível' };
-    const m = job.source && moves(r.id).find((x) => x.id === job.source);
-    if(job.channel!=='inbox'&&job.kind==='payment'&&r.cancelled)return {skip:'Reserva cancelada'};
-    if (job.kind === 'payment' && (!m || m.state !== 'paid')) return { skip: 'Recebimento não vigente' };
-    if (job.kind === 'refund' && (!m || m.state !== 'refunded')) return { skip: 'Estorno não vigente' };
-    const values = {
+    const values = (lang) => ({
       nome: r.name,
-      metodo: m?methods[m.method]:'',
       imovel: stay.name,
-      entrada: br(r.start),
-      saida: br(r.end),
-      total: money(r.total),
-      saldo: money(s.due / 100),
-      valor: m ? money(m.cents / 100) : '',
       codigo: r.id.slice(0, 8),
-    };
-    const content = {
-      title: rules[job.kind][0],
-      path:routes[targets[job.kind]],
-      text: rule.body.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? ''),
-    };
+      entrada: formats.date(r.start, lang),
+      saida: formats.date(r.end, lang),
+      total: formats.money(s.total, lang),
+      saldo: formats.money(s.due, lang),
+      ...(tx ? { valor: formats.money(tx.cents, lang), metodo: methods[lang][tx.method] || tx.method } : {}),
+    });
+    const inside = ['inbox', 'crm'].includes(job.channel);
+    const message = compose(job.kind, inside ? { ...person, lang: 'pt' } : person, values, {
+      photo: ['confirmed', 'checkin', 'host_confirmed'].includes(job.kind) ? ownPhoto(stay) : '',
+    });
+    if (job.channel !== 'crm') {
+      const no = inside ? (!person || person.disabled || person.pending ? 'Conta inativa ou convite pendente' : '') : refusal(person, job.channel);
+      if (no) return { skip: no, message };
+    }
     const detail = {
       event: job.kind,
       booking: r.id,
@@ -236,51 +268,68 @@ export function automation({
       cancelled: !!r.cancelled,
       transaction: job.source || undefined,
     };
-    if ((channel === 'email' && !r.mailOpt) || (channel === 'whatsapp' && (!r.waOpt || !r.number)))
-      return { skip: 'Canal não autorizado pelo hóspede', content };
-    return { content, to: { email: r.address, phone: r.number }, detail, demo: !!stay.demo };
+    return { message, person, detail, demo: !!stay.demo };
   }
-  function complete(job, state, info, body = null, delay = 0) {
-    db.prepare('UPDATE outbox SET state=?,info=?,body=?,updated=?,due=? WHERE id=?').run(
-      state,
-      info,
-      body,
-      clock(),
-      delay ? clock() + delay : job.due,
-      job.id,
-    );
+  function renderDirect(job) {
+    const person = db.prepare(reader).get(job.recipient);
+    const no = refusal(person, job.channel);
+    if (no) return { skip: no };
+    if (job.kind === 'campaign') return { person, ...campaigns.render(job, person) };
+    const rule = db.prepare('SELECT * FROM routines WHERE kind=?').get(job.kind);
+    if (!rule?.enabled || !rule[job.channel]) return { skip: 'Regra desativada' };
+    if (job.kind.startsWith('chat_') && !db.prepare('SELECT 1 FROM chat_messages WHERE id=? AND seen=0').get(Number(job.source.split(':')[1]))) return { skip: 'Mensagem já lida' };
+    const values = JSON.parse(job.data);
+    return { person, message: compose(job.kind, person, () => values) };
   }
-  function prepare(job) {
-    const { skip, content, to, detail, demo } = render(job);
-    if (skip) {
-      complete(job, 'skipped', skip);
-      return;
-    }
-    if (job.channel === 'inbox') {
-      complete(job, 'published', 'Em Minhas viagens', content.text);
-      return;
-    }
-    if (!job.live || !transport.live || !transport.available(job.channel,job.kind) || demo) {
-      complete(job, 'preview', demo ? 'Imóvel de exemplo' : 'Envio externo desativado', content.text);
-      return;
-    }
-    db.prepare("UPDATE outbox SET state='sending',updated=?,attempts=attempts+1,body=? WHERE id=?").run(
-      clock(),
-      content.text,
-      job.id,
-    );
-    return [job.channel, job.id, content, to, detail];
+  function complete(table, job, state, info, body = null, { due = job.due, remote = null } = {}) {
+    db.prepare(`UPDATE ${table} SET state=?,info=?,body=coalesce(?,body),remote=coalesce(?,remote),updated=?,due=? WHERE id=?`).run(state, info, body, remote || null, clock(), due, job.id);
   }
+  // Returns what must be sent, or records why nothing leaves.
+  function prepare(table, job) {
+    const born = job.scheduled ?? job.created;
+    const { skip, message, person, detail, demo } = table === 'outbox' ? render(job) : renderDirect(job);
+    if (skip) return void complete(table, job, 'skipped', skip);
+    if (job.channel === 'inbox') return void complete(table, job, 'published', 'Em Minhas viagens', message.text);
+    const kind = message.kind;
+    const reason = demo ? 'Imóvel de exemplo' : channels.blocked(job.channel, { kind, lang: message.lang, admin: !!person?.admin, at: born });
+    if (/^Modelo/.test(reason) && clock() - born < 24 * hour) return void complete(table, job, 'waiting', reason, message.text, { due: clock() + hour / 2 });
+    if (reason) return void complete(table, job, 'preview', reason, message.text);
+    db.prepare(`UPDATE ${table} SET state='sending',updated=?,attempts=attempts+1,body=?${table === 'outbox' ? ',live=1' : ''} WHERE id=?`).run(clock(), message.text, job.id);
+    return { message, person, detail };
+  }
+  const claim = {
+    outbox: "SELECT * FROM outbox WHERE state IN ('waiting','retry') AND due<=? AND channel<>'inbox' ORDER BY due LIMIT 1",
+    direct_jobs: "SELECT * FROM direct_jobs WHERE state IN ('waiting','retry') AND due<=? ORDER BY kind='campaign',due LIMIT 1",
+  };
   function local() {
     transaction(() => {
       plan();
-      const jobs = db
-        .prepare(
-          "SELECT * FROM outbox WHERE state='waiting' AND due<=? AND (channel='inbox' OR live=0) ORDER BY due LIMIT 1000",
-        )
-        .all(clock());
-      for (const job of jobs) prepare(job);
+      // While everything is a simulation, the panel can show the result at once.
+      const off = channels.mode() === 'off';
+      for (const job of db.prepare(`SELECT * FROM outbox WHERE state IN ('waiting','retry') AND due<=? AND (channel='inbox'${off ? " OR 1" : ''}) ORDER BY due LIMIT 1000`).all(clock())) prepare('outbox', job);
+      if (off) for (const job of db.prepare("SELECT * FROM direct_jobs WHERE state IN ('waiting','retry') AND due<=? AND kind<>'campaign' ORDER BY due LIMIT 1000").all(clock())) prepare('direct_jobs', job);
     });
+  }
+  async function dispatch(table) {
+    const next = transaction(() => {
+      const job = db.prepare(claim[table]).get(clock());
+      return job && { job, out: prepare(table, job) };
+    });
+    if (!next) return false;
+    if (!next.out) return true;
+    const { job, out } = next,
+      born = job.scheduled ?? job.created;
+    const { state, info, until, remote } = await channels.push(job.channel, out.message, out.person, { id: job.id, detail: out.detail });
+    if (state === 'hold') {
+      // The channel is the problem, not this message: it waits without spending attempts, for two days at most.
+      db.prepare(`UPDATE ${table} SET attempts=attempts-1 WHERE id=?`).run(job.id);
+      const late = clock() - born > 48 * hour;
+      complete(table, job, late ? 'failed' : 'waiting', info, null, { due: late ? job.due : until || clock() + 10 * 60000 });
+    } else if (state === 'retry') {
+      const last = job.attempts >= 3;
+      complete(table, job, last ? 'failed' : 'retry', info, null, { due: last ? job.due : clock() + [60000, 300000, 1800000][job.attempts] });
+    } else complete(table, job, state, info, null, { remote });
+    return true;
   }
   let working = false;
   async function run() {
@@ -288,28 +337,12 @@ export function automation({
     working = true;
     try {
       local();
-      for (let i = 0; i < 35; i++) {
-        const claim = transaction(() => {
-          const job = db
-            .prepare(
-              "SELECT * FROM outbox WHERE state IN ('waiting','retry') AND due<=? AND channel<>'inbox' ORDER BY due LIMIT 1",
-            )
-            .get(clock());
-          if (job) return { job, args: prepare(job) };
-        });
-        if (!claim) break;
-        if (!claim.args) continue;
-        const { state, info } = await transport.push(...claim.args);
-        const { job } = claim;
-        const retry = state === 'retry';
-        complete(
-          job,
-          retry && job.attempts >= 3 ? 'failed' : state,
-          info,
-          claim.args[2].text,
-          retry ? [60000, 300000, 1800000][job.attempts] : 0,
-        );
-      }
+      const start = Date.now();
+      // Bookings and payments first; offers use what is left of the minute.
+      for (const table of ['outbox', 'direct_jobs'])
+        for (let i = 0; i < 90 && Date.now() - start < 50000; i++) if (!(await dispatch(table))) break;
+      transaction(() => campaigns.plan());
+      await channels.tick();
       await cal.poll();
     } finally {
       working = false;
@@ -324,7 +357,7 @@ export function automation({
         "SELECT o.id,o.booking,o.kind,o.body,o.updated,o.seen FROM outbox o JOIN bookings b ON b.id=o.booking WHERE o.channel='inbox' AND o.recipient=? AND b.user=? AND o.state='published' ORDER BY o.updated DESC,o.rowid DESC LIMIT 100",
       )
       .all(user, user)
-      .map((o) => ({ ...o, title: rules[o.kind][0] }));
+      .map((o) => ({ ...o, title: catalog[o.kind].title }));
     const trips = db
       .prepare(
         'SELECT b.*,g.body FROM bookings b LEFT JOIN guest_guides g ON g.stay=b.stayId WHERE user=?',
@@ -344,7 +377,8 @@ export function automation({
           response: feedback(r.id),
         };
       });
-    res.json({ options: options || {}, inbox, trips });
+    const reach = { email: channels.live() && channels.ready('email'), whatsapp: channels.live() && channels.ready('whatsapp') };
+    res.json({ options: options || { email: 1 }, reach, inbox, trips });
   }
   function guestAction(req, res) {
     const b = req.body,
@@ -354,20 +388,14 @@ export function automation({
         const phone = String(b.phone || '').replace(/[\s()-]/g, '');
         if ((phone && !/^\+[1-9]\d{7,14}$/.test(phone)) || (b.whatsapp && !phone))
           fail('Use o código do país, DDD e número, por exemplo +5545999999999.');
-        db.prepare('INSERT OR REPLACE INTO guest_options VALUES(?,?,?,?,?)').run(
-          user,
-          +(b.email === true),
-          +(b.whatsapp === true),
-          phone,
-          clock(),
-        );
-        record(
-          db,
-          user,
-          'Preferências de contato',
-          'Conta #' + user,
-          'E-mail ' + (b.email ? 'sim' : 'não') + ' · WhatsApp ' + (b.whatsapp ? 'sim' : 'não'),
-        );
+        const yes = (name) => +(b[name] === true);
+        const offers = [yes('email') && yes('offersEmail'), yes('whatsapp') && yes('offersWhatsapp')];
+        db.prepare(`INSERT INTO guest_options(user,email,whatsapp,phone,changed,offers_email,offers_whatsapp) VALUES(?,?,?,?,?,?,?)
+          ON CONFLICT(user) DO UPDATE SET email=excluded.email,whatsapp=excluded.whatsapp,phone=excluded.phone,changed=excluded.changed,offers_email=excluded.offers_email,offers_whatsapp=excluded.offers_whatsapp`)
+          .run(user, yes('email'), yes('whatsapp'), phone, clock(), ...offers);
+        const said = (n) => (n ? 'sim' : 'não');
+        record(db, user, 'Preferências de contato', 'Conta #' + user,
+          `E-mail ${said(yes('email'))} · WhatsApp ${said(yes('whatsapp'))} · Ofertas por e-mail ${said(offers[0])} · Ofertas por WhatsApp ${said(offers[1])}`);
       } else if (b.action === 'seen') {
         db.prepare(
           "UPDATE outbox SET seen=1 WHERE recipient=? AND channel='inbox' AND state='published'",
@@ -395,22 +423,30 @@ export function automation({
   }
   function management(req, res) {
     local();
-    const financial=allowed(req.account,'financeiro');
-    const list = db
+    const financial = allowed(req.account, 'financeiro'),
+      visible = (kind) => financial || !catalog[kind]?.money;
+    const queue = db
       .prepare(
         "SELECT * FROM outbox ORDER BY CASE WHEN state IN ('check','failed','retry') THEN 0 WHEN state='waiting' THEN 2 ELSE 1 END,CASE WHEN state='waiting' THEN due ELSE -updated END,state='skipped',rowid DESC LIMIT 1500",
       )
       .all()
-      .filter(j=>!targets[j.kind]||financial)
-      .map((j) => ({ ...j, audience:roles[targets[j.kind]],title: rules[j.kind][0], body: j.body || render(j).content?.text || '' }));
+      .filter((j) => catalog[j.kind] && visible(j.kind))
+      .map((j) => ({ ...j, audience: audiences[catalog[j.kind].audience], title: catalog[j.kind].title, body: j.body || render(j).message?.text || '' }));
+    const titles = Object.fromEntries(db.prepare('SELECT id,name FROM campaigns').all().map((c) => [c.id, c.name]));
+    const direct = db
+      .prepare("SELECT * FROM direct_jobs ORDER BY state IN ('check','failed','retry') DESC,updated DESC LIMIT 800")
+      .all()
+      .map(({ data, ...j }) => ({ ...j, scheduled: j.created, booking: '', audience: j.kind === 'campaign' ? 'Campanha' : audiences[catalog[j.kind]?.audience], title: j.kind === 'campaign' ? titles[j.source] || 'Campanha' : catalog[j.kind]?.title }));
     res.json({
-      list,
+      list: [...queue, ...direct],
       financial,
-      rules: settings().filter(r=>!targets[r.kind]||financial),
+      master: !!req.account.master,
+      rules: settings().filter((r) => visible(r.kind)),
       names,
-      live: transport.live,
-      ready: transport.ready,
-      meta:transport.meta,
+      samples,
+      openLabel,
+      channels: channels.view(!!req.account.master),
+      campaigns: campaigns.view(),
       calendar: cal.read(),
       guides: db.prepare('SELECT * FROM guest_guides').all(),
       feedback: db.prepare('SELECT * FROM feedback ORDER BY created DESC').all(),
@@ -425,25 +461,25 @@ export function automation({
       await run();
       return res.json({ ok: true });
     }
+    if (/^(channel|template)/.test(b.action)) return res.json({ ok: true, ...(await channels.act(b, req.account, req)) });
+    if (/^campaign/.test(b.action)) return res.json({ ok: true, ...(await campaigns.act(b, req.account)) });
     transaction(() => {
       if (b.action === 'routine') {
-        if(targets[b.kind]&&!allowed(req.account,'financeiro'))fail('Acesso financeiro necessário.',403);
-        const body = String(b.body || '').trim();
-        if (
-          !Object.hasOwn(rules, b.kind) ||
-          !body ||
-          body.length > 700 ||
-          !Number.isInteger(b.days) ||
-          b.days < 0 ||
-          b.days > 30
-        )
-          fail('Confira o texto e os dias de antecedência.');
-        if (/[{}]/.test(body.replace(additional[b.kind]?/\{(nome|imovel|codigo|valor|metodo)\}/g:/\{(nome|imovel|entrada|saida|total|saldo|valor|codigo|metodo)\}/g, '')))
-          fail('Use somente os campos indicados no modelo.');
-        db.prepare(
-          'UPDATE routines SET enabled=?,body=?,days=?,email=?,whatsapp=?,crm=? WHERE kind=?',
-        ).run(+!!b.enabled, body, b.days, +!!b.email, +!!b.whatsapp, +!!b.crm, b.kind);
-        record(db, actor, 'Automação atualizada', rules[b.kind][0]);
+        const c = Object.hasOwn(catalog, b.kind) && catalog[b.kind];
+        if (!c) fail('Regra inexistente.');
+        if (c.money && !allowed(req.account, 'financeiro')) fail('Acesso financeiro necessário.', 403);
+        if (!Number.isInteger(b.days) || b.days < 0 || b.days > 30) fail('Confira os dias de antecedência.');
+        const known = fieldsFor(b.kind);
+        const texts = languages.map((lang) => {
+          const body = String((lang === 'pt' ? b.body : b[lang]) || '').trim();
+          if (lang === 'pt' ? !body : false) fail('Escreva a mensagem em português.');
+          if (body.length > 700) fail('Cada mensagem tem até 700 letras.');
+          if (/[{}]/.test(body.replace(/\{([a-z]+)\}/g, (all, k) => (known.includes(k) ? '' : all)))) fail('Use somente os campos indicados no modelo.');
+          return body;
+        });
+        db.prepare('UPDATE routines SET enabled=?,body=?,en=?,es=?,days=?,email=?,whatsapp=?,crm=? WHERE kind=?').run(
+          +!!b.enabled, texts[0], c.en ? texts[1] || null : null, c.es ? texts[2] || null : null, b.days, +!!b.email, +!!b.whatsapp, +!!b.crm, b.kind);
+        record(db, actor, 'Automação atualizada', c.title);
       } else if (b.action === 'guide') {
         if (!db.prepare('SELECT 1 FROM listings WHERE id=?').get(b.stay)) fail('Imóvel inválido.');
         db.prepare('INSERT OR REPLACE INTO guest_guides VALUES(?,?)').run(
@@ -461,17 +497,12 @@ export function automation({
           fail('Avaliação inexistente.');
         record(db, actor, 'Avaliação revisada', b.booking.slice(0, 8));
       } else if (b.action === 'retry') {
-        const old=db.prepare('SELECT kind FROM outbox WHERE id=?').get(String(b.id));
-        if(targets[old?.kind]&&!allowed(req.account,'financeiro'))fail('Acesso financeiro necessário.',403);
-        if (
-          !db
-            .prepare(
-              "UPDATE outbox SET state='retry',attempts=0,due=? WHERE id=? AND state IN ('failed','check') AND live=1",
-            )
-            .run(clock(), b.id).changes
-        )
-          fail('Reenvio indisponível.');
-        record(db, actor, 'Reenvio solicitado', b.id.slice(0, 8));
+        const id = String(b.id),
+          table = db.prepare('SELECT 1 FROM outbox WHERE id=?').get(id) ? 'outbox' : 'direct_jobs';
+        const old = db.prepare(`SELECT kind FROM ${table} WHERE id=?`).get(id);
+        if (catalog[old?.kind]?.money && !allowed(req.account, 'financeiro')) fail('Acesso financeiro necessário.', 403);
+        if (!db.prepare(`UPDATE ${table} SET state='retry',attempts=0,receipt=NULL,remote=NULL,due=? WHERE id=? AND state IN ('failed','check')`).run(clock(), id).changes) fail('Reenvio indisponível.');
+        record(db, actor, 'Reenvio solicitado', id.slice(0, 8));
       } else fail('Ação inválida.');
     });
     res.json({ ok: true });

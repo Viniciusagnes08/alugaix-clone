@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { tr } from './i18n';
 import { request, Modal } from './Store';
+import { ContactForm } from './ContactPreferences';
 import './messages.css';
 export const stamp = (n) =>
   n
@@ -77,7 +78,6 @@ export function GuestCenter({ messages, list, mine }) {
       </p>
     ) : null;
   const unread = data.inbox.filter((j) => !j.seen).length;
-  const prefs = data.options;
   const inbox = panel === 'inbox';
   return (
     <section className="guest-center">
@@ -126,51 +126,7 @@ export function GuestCenter({ messages, list, mine }) {
               {!data.inbox.length && <p>As atualizações das suas viagens aparecerão aqui.</p>}
             </>
           ) : (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget);
-                if (
-                  await save({
-                    action: 'preferences',
-                    email: f.has('email'),
-                    whatsapp: f.has('whatsapp'),
-                    phone: f.get('phone'),
-                  })
-                )
-                  close();
-              }}
-            >
-              <p>
-                As mensagens de reserva ficam em Minhas viagens. Você pode autorizar também os canais
-                abaixo e mudar de ideia a qualquer momento.
-              </p>
-              <label>
-                <input type="checkbox" name="email" defaultChecked={!!prefs.email} />
-                Receber avisos por e-mail
-              </label>
-              <label>
-                <input type="checkbox" name="whatsapp" defaultChecked={!!prefs.whatsapp} />
-                Receber avisos por WhatsApp
-              </label>
-              <label className="field">
-                WhatsApp com código do país
-                <input
-                  type="tel"
-                  name="phone"
-                  defaultValue={prefs.phone || ''}
-                  placeholder="+55 45 99999-9999"
-                  maxLength="30"
-                />
-              </label>
-              <small>
-                Inclui reservas, pagamentos, orientações e pesquisas. Não inclui ofertas promocionais. Imóveis de exemplo não
-                enviam mensagens externas. O envio depende da ativação dos canais.
-              </small>
-              <button className="black-button" disabled={busy}>
-                Salvar preferências
-              </button>
-            </form>
+            <ContactForm data={data} save={save} busy={busy} error="" done={close} />
           )}
           {error && <p role="alert">{error}</p>}
         </Modal>

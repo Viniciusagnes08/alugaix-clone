@@ -32,7 +32,7 @@ O servidor Node atende a interface e a API na mesma origem. A pasta `dist` sozin
 | Regra | Como funciona | Ajuste |
 | --- | --- | --- |
 | Anúncio novo | Entra **em análise**, oculto das buscas, até a equipe aprovar em **Admin → Imóveis** (desmarcar "Pausar" e salvar). Contas com o módulo Imóveis publicam direto. | — |
-| E-mail confirmado | Quando o envio de e-mail está ativo, é exigido para reservar e anunciar. | `NOSTAY_SEND`, `RESEND_API_KEY`, `NOSTAY_FROM`, `NOSTAY_PUBLIC_URL` |
+| E-mail confirmado | Quando o envio de e-mail está ativo, é exigido para reservar e anunciar. Quem entra com o Google já chega confirmado. | Automações → Canais, `NOSTAY_PUBLIC_URL` |
 | Noites por reserva | Reservas pelo site vão até 90 noites. Estadias maiores são criadas pela equipe. | `NOSTAY_MAX_NIGHTS` (1 a 730) |
 | Reservas sem pagamento | Cada conta mantém até 3 reservas futuras sem pagamento confirmado. | `NOSTAY_MAX_OPEN_BOOKINGS` |
 | Prazo para pagar | Definido pelo master em **Financeiro → Configuração**. Cancela reservas novas sem pagamento após o prazo, menos as que já informaram o pagamento. A variável só vale enquanto o painel não tiver um prazo salvo. | `NOSTAY_HOLD_HOURS` (ex.: 24) |
@@ -102,36 +102,32 @@ No [painel de Automações](http://localhost:4173/admin?aba=automacoes), use **R
 - **Pesquisas** recebe nota de 1 a 5 e comentário privado, com uma resposta por estadia. O convite sai na baixa da saída ou ao meio-dia da data final se a pessoa ainda não respondeu. Filtre as pendências, marque as análises concluídas e exporte o CSV.
 - **Mensagens e Preferências** ficam em Minhas viagens. O hóspede recebe avisos internos e pode autorizar ou revogar e-mail e WhatsApp separadamente. Informe o telefone com código do país. Ative os canais antes de reservar para receber a confirmação externa.
 
-### Configurar envios
+### Canais de e-mail e WhatsApp
 
-A fila fica no SQLite. O servidor verifica pendências ao iniciar e a cada minuto enquanto estiver ligado. **Verificar fila** antecipa o processamento dos eventos vencidos. Por padrão, os envios externos ficam em simulação. Imóveis de exemplo nunca disparam mensagens externas. Itens criados em simulação continuam em simulação mesmo depois da ativação.
+Tudo é feito em **Automações → Canais**, só pelo administrador master (com o código do autenticador, se ele estiver ligado). As credenciais ficam cifradas no banco com chave derivada de `NOSTAY_MFA_KEY` e nunca voltam para a tela.
 
-No servidor, preencha apenas as variáveis dos canais desejados em um arquivo privado `.env` e reinicie. Verifique **Integrações**. O status configurado indica presença dos parâmetros, sem validar credenciais com o provedor.
+| Parte | Como funciona | Arquivo |
+| --- | --- | --- |
+| E-mail | Caixa própria pela API da Hostinger (basta o token) ou por SMTP nas portas 465, 587 e 2525. | `mail-transport.js` |
+| WhatsApp | API oficial da Meta. O painel cria os modelos a partir das regras, em português, inglês e espanhol, e acompanha a aprovação. | `whatsapp.js` |
+| Textos | Todos os avisos, com público, botão e tradução. | `message-texts.js` |
+| Modo, cota, recibos e descadastro | Simulação, teste com a equipe ou ativo. | `channels.js` |
+| Campanhas | Ofertas para quem autorizou, no máximo duas por semana em cada canal. | `campaigns.js` |
 
-```dotenv
-NOSTAY_SEND=offline
-NOSTAY_PUBLIC_URL=
-RESEND_API_KEY=
-NOSTAY_FROM=
-TWILIO_ACCOUNT_SID=
-TWILIO_AUTH_TOKEN=
-TWILIO_WHATSAPP_FROM=
-TWILIO_CONTENT_SID=
-NOSTAY_CRM_WEBHOOK=
-NOSTAY_CRM_SECRET=
-```
+- **Modos.** Em simulação nada sai. No teste, só administradores recebem. Ao ativar, o que aconteceu antes não é enviado.
+- **Trava do servidor.** `NOSTAY_SEND=preview` ou `offline` mantém a simulação, qualquer que seja a escolha no painel. Com `NOSTAY_SEND=panel`, o painel decide.
+- **Endereço público.** `NOSTAY_PUBLIC_URL` precisa ser a origem HTTPS do site. Dela saem os links, o logotipo dos e-mails e o endereço do webhook.
+- **Quem recebe.** E-mails de reserva e pagamento vão para endereços confirmados, e cada pessoa pode desligar. WhatsApp e ofertas dependem de autorização em **Minha conta → Avisos**. O idioma é o último usado no site.
+- **Sem repetição.** Só há nova tentativa quando o servidor garante que não aceitou a mensagem (1, 5 e 30 minutos). Resposta incerta vira **Conferir envio**. Se a credencial for recusada, as mensagens esperam por até dois dias.
+- **Cota diária.** Avisos usam até 90% do limite e campanhas até 60%, para sobrar espaço para a troca de senha.
+- **Webhook da Meta.** `GET` e `POST /api/hooks/whatsapp`, com assinatura HMAC-SHA256 conferida. Assine `messages`, `message_template_status_update` e `user_preferences`. PARAR, STOP e SALIR desligam o canal. As outras respostas aparecem em **Contatos**.
+- **Descadastro.** Cada e-mail leva um link assinado (`/api/avisos/...`). Abrir o link não muda nada; a escolha vale ao tocar no botão.
 
-1. Informe a origem HTTPS pública do site em `NOSTAY_PUBLIC_URL` para os links de e-mail e WhatsApp. Use uma instância de teste com destinatários sob seu controle antes de ativar envios em produção. A aplicação não verifica a titularidade de telefone ou e-mail.
-2. Para [Resend](https://resend.com/docs/api-reference/emails/send-email), configure a chave e um remetente autorizado em `NOSTAY_FROM`.
-3. Para [WhatsApp via Twilio](https://www.twilio.com/docs/whatsapp/tutorial/send-whatsapp-notification-messages-templates), configure conta, token, número de envio com prefixo internacional sem `whatsapp:` e o Content SID do modelo aprovado. Os campos 1, 2 e 3 recebem respectivamente o título, o texto em uma linha e a URL completa de Minhas viagens. Confira se o modelo aprovado abrange os avisos selecionados.
-4. Para o CRM, indique um webhook HTTPS e um segredo aleatório exclusivo de pelo menos 32 caracteres. O destino recebe POST JSON com `eventId`, `event`, `booking`, `listing`, `guest`, `name`, `email`, `arrival`, `departure`, `totalCents`, `balanceCents`, `cancelled` e, quando aplicável, `transaction`. Os eventos são `confirmed`, `changed`, `cancelled`, `payment`, `refund`, `reminder`, `checkin`, `checkout` e `survey`. Antes de processar, valide `X-Nostay-Signature` com HMAC-SHA256 sobre o corpo bruto, em hexadecimal. Descarte duplicatas por `eventId`, também enviado como `Idempotency-Key`. O CRM é uma integração operacional de saída configurada por regra, independente das preferências de mensagens. Revise esse compartilhamento antes da ativação.
-5. Para habilitar os canais configurados, defina `NOSTAY_SEND=live` e reinicie. Esse controle é independente de `NOSTAY_PAYMENTS`. O aceite do serviço não comprova entrega. Falhas temporárias elegíveis têm até três novas tentativas após 1, 5 e 30 minutos. Em **Conferir envio**, verifique o histórico do serviço antes de solicitar outra tentativa, especialmente para WhatsApp.
+Imóveis de exemplo nunca disparam mensagens externas. O aceite do servidor de e-mail não comprova leitura.
 
-### Avisos por e-mail e WhatsApp
+### CRM
 
-Em **Admin → Automações → E-mail e WhatsApp**, escolha o público (viajante, anfitrião ou financeiro), confira as prévias e edite cada regra. A fila é processada a cada minuto. Cada pessoa autoriza ou revoga os canais nas preferências do painel. Os avisos são transacionais: não use essa autorização para campanhas promocionais.
-
-Mantenha `NOSTAY_SEND=preview` até a homologação. Para e-mail, configure `RESEND_API_KEY` e `NOSTAY_FROM` com um remetente verificado. Para WhatsApp pela Meta, defina `VEMORA_WHATSAPP_PROVIDER=meta`, `META_GRAPH_VERSION`, `META_PHONE_NUMBER_ID`, `META_WHATSAPP_TOKEN` e `VEMORA_META_TEMPLATES`, um JSON que liga cada regra ao modelo aprovado em pt_BR, por exemplo `{"notice_reported_admin":"vemora_pix_em_conferencia"}`. O modelo recebe três parâmetros: título, mensagem e endereço do painel. Sem modelo, o canal fica em prévia para aquela regra. Antes de usar `live`, audite as regras, teste com destinatários autorizados e lembre que o aceite do provedor não comprova a entrega.
+Defina `NOSTAY_CRM_WEBHOOK` (HTTPS) e `NOSTAY_CRM_SECRET`, um segredo exclusivo de pelo menos 32 caracteres. O destino recebe POST JSON com `eventId`, `event`, `booking`, `listing`, `guest`, `name`, `email`, `arrival`, `departure`, `totalCents`, `balanceCents`, `cancelled` e, quando aplicável, `transaction`. Valide `X-Nostay-Signature` com HMAC-SHA256 sobre o corpo bruto, em hexadecimal, e descarte duplicatas por `eventId`. Esse envio só acontece no modo ativo e não depende das preferências da pessoa.
 
 ### Calendários iCal
 

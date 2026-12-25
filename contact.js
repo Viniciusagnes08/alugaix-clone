@@ -10,6 +10,7 @@ export const topics = {
   privacidade: 'Privacidade e dados pessoais',
   outro: 'Outro assunto',
 };
+const labels = { ...topics, whatsapp: 'Resposta pelo WhatsApp' };
 
 export function migrateContact(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS contact_messages(
@@ -51,7 +52,15 @@ export function installContact({ api, db, transaction, fail, clean }) {
       db
         .prepare('SELECT * FROM contact_messages ORDER BY handled, created DESC LIMIT 300')
         .all()
-        .map((m) => ({ ...m, topicLabel: topics[m.topic] })),
+        .map((m) => ({ ...m, topicLabel: labels[m.topic] })),
+    // Replies to our WhatsApp number arrive only here: no phone shows them.
+    fromWhatsApp({ id, user, name, phone, body }) {
+      const { n } = db.prepare("SELECT count(*) n FROM contact_messages WHERE topic='whatsapp' AND phone=? AND created>?").get(phone, Date.now() - 86400000);
+      if (n >= 30) return;
+      const person = user && db.prepare('SELECT name,email FROM users WHERE id=?').get(user);
+      db.prepare('INSERT OR IGNORE INTO contact_messages(id,created,user,name,email,phone,topic,body) VALUES(?,?,?,?,?,?,?,?)').run(
+        'wa-' + String(id).slice(0, 120), Date.now(), user, person?.name || clean(name, 70) || 'WhatsApp', person?.email || '', phone, 'whatsapp', String(body).trim().slice(0, 3000));
+    },
     mark(b, actor) {
       if (typeof b.id !== 'string' || typeof b.handled !== 'boolean') fail('Mensagem inválida.');
       if (!db.prepare('UPDATE contact_messages SET handled=? WHERE id=?').run(+b.handled, b.id).changes)

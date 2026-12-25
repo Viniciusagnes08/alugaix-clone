@@ -1,6 +1,6 @@
 // Keeps the PicPay credentials encrypted and turns PicPay's answers into payments.
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { record } from './admin.js';
+import { openText, sealText } from './mfa-storage.js';
 import { picpay, validCPF } from './picpay.js';
 import { todayISO, validDate } from './src/rules.js';
 
@@ -21,24 +21,13 @@ export function bankLink({ db, check, transaction, find, save, received, secret,
   let client = null,
     clientFor = '';
   const row = () => db.prepare('SELECT client,secret,fee,updated FROM bank_link WHERE id=1').get();
-  function seal(text) {
-    const iv = randomBytes(12),
-      cipher = createCipheriv('aes-256-gcm', secret, iv);
-    return Buffer.concat([iv, cipher.update(text, 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64');
-  }
-  function unseal(text) {
-    const bytes = Buffer.from(text, 'base64');
-    const cipher = createDecipheriv('aes-256-gcm', secret, bytes.subarray(0, 12));
-    cipher.setAuthTag(bytes.subarray(-16));
-    return Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString('utf8');
-  }
   const connect = (clientId, clientSecret) => picpay({ clientId, clientSecret, now, fetcher: options.fetcher });
   function bank() {
     const saved = secret && row();
     if (!saved) return null;
     if (clientFor !== saved.secret) {
       try {
-        client = connect(saved.client, unseal(saved.secret));
+        client = connect(saved.client, openText(secret, saved.secret));
       } catch {
         health.problem = 'credentials';
         client = null;
@@ -81,7 +70,7 @@ export function bankLink({ db, check, transaction, find, save, received, secret,
     } catch (e) {
       check(false, e.kind === 'network' ? 'O PicPay não respondeu. Tente de novo em alguns minutos.' : 'O PicPay recusou estas credenciais. Gere um novo token de Checkout e tente de novo.');
     }
-    db.prepare('INSERT OR REPLACE INTO bank_link VALUES(1,?,?,?,?)').run(id, seal(key), b.fee, new Date(now()).toISOString());
+    db.prepare('INSERT OR REPLACE INTO bank_link VALUES(1,?,?,?,?)').run(id, sealText(secret, key), b.fee, new Date(now()).toISOString());
     Object.assign(health, { at: new Date(now()).toISOString(), problem: '' });
     record(db, u.id, 'PicPay ligado', 'Vemora Host', 'Tarifa ' + b.fee / 100 + '%');
   }

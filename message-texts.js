@@ -1,0 +1,168 @@
+// Every automatic message: who gets it, where its button leads and the text in three languages.
+// Portuguese is the text that the panel edits first; "essential" ones also go by WhatsApp by default.
+const trips = '/viajante?aba=viagens',
+  paid = '/viajante?aba=pagamentos',
+  earnings = '/anfitriao?aba=ganhos';
+const guest = (essential, path, title, body, days, en, es) => ({ audience: 'guest', essential, path, title, body, days, en, es });
+const host = (essential, path, title, body, en, es) => ({ audience: 'host', essential, path, title, body, days: 0, en, es });
+const team = (path, title, body) => ({ audience: 'admin', essential: false, path, title, body, days: 0 });
+
+export const catalog = {
+  confirmed: guest(true, trips, 'Reserva confirmada',
+    'Sua estadia em {imovel} foi confirmada para {entrada} a {saida}. Total de {total}.', 0,
+    ['Booking confirmed', 'Your stay at {imovel} is confirmed from {entrada} to {saida}. The total is {total}.'],
+    ['Reserva confirmada', 'Tu estadía en {imovel} está confirmada del {entrada} al {saida}. Total de {total}.']),
+  changed: guest(true, trips, 'Reserva atualizada',
+    'Sua reserva em {imovel} mudou. Confira o período de {entrada} a {saida} e o total de {total}.', 0,
+    ['Booking updated', 'Your booking at {imovel} has changed. Check the dates, from {entrada} to {saida}, and the total of {total}.'],
+    ['Reserva actualizada', 'Tu reserva en {imovel} cambió. Revisa el período del {entrada} al {saida} y el total de {total}.']),
+  cancelled: guest(true, trips, 'Reserva cancelada',
+    'A reserva de {entrada} a {saida} em {imovel} foi cancelada. Consulte o histórico financeiro em Minhas viagens.', 0,
+    ['Booking cancelled', 'The booking from {entrada} to {saida} at {imovel} was cancelled. See the payment history in My trips.'],
+    ['Reserva cancelada', 'La reserva del {entrada} al {saida} en {imovel} fue cancelada. Consulta el historial de pagos en Mis viajes.']),
+  reminder: guest(true, paid, 'Lembrete de pagamento',
+    'Sua estadia em {imovel} começa em {entrada}. O saldo em aberto é {saldo}. Confira os pagamentos em Minhas viagens.', 3,
+    ['Payment reminder', 'Your stay at {imovel} starts on {entrada}. The open balance is {saldo}. See your payments in My trips.'],
+    ['Recordatorio de pago', 'Tu estadía en {imovel} empieza el {entrada}. El saldo pendiente es {saldo}. Consulta los pagos en Mis viajes.']),
+  checkin: guest(true, trips, 'Prepare seu check-in',
+    'Sua entrada em {imovel} está prevista para {entrada}, a partir das 15h. Consulte as orientações em Minhas viagens.', 1,
+    ['Get ready for check-in', 'Your check-in at {imovel} is on {entrada}, from 3 pm. See the arrival instructions in My trips.'],
+    ['Prepara tu check-in', 'Tu entrada en {imovel} es el {entrada}, a partir de las 15 h. Consulta las indicaciones en Mis viajes.']),
+  checkout: guest(false, trips, 'Lembrete de saída',
+    'O check-out de {imovel} é até as 10h de {saida}. Confira seus pertences antes de sair.', 1,
+    ['Check-out reminder', 'Check-out at {imovel} is by 10 am on {saida}. Check your belongings before you leave.'],
+    ['Recordatorio de salida', 'El check-out de {imovel} es hasta las 10 h del {saida}. Revisa tus pertenencias antes de salir.']),
+  survey: guest(false, trips, 'Como foi sua estadia?',
+    'Avalie sua experiência em {imovel} de 1 a 5 em Minhas viagens. Seu comentário será enviado à equipe.', 0,
+    ['How was your stay?', 'Rate your experience at {imovel} from 1 to 5 in My trips. Your comment goes to our team.'],
+    ['¿Cómo fue tu estadía?', 'Califica tu experiencia en {imovel} de 1 a 5 en Mis viajes. Tu comentario llegará al equipo.']),
+  payment: guest(true, paid, 'Pagamento recebido',
+    'Registramos um pagamento de {valor} para {imovel}. Consulte o histórico em Minhas viagens.', 0,
+    ['Payment received', 'We recorded a payment of {valor} for {imovel}. See the history in My trips.'],
+    ['Pago recibido', 'Registramos un pago de {valor} para {imovel}. Consulta el historial en Mis viajes.']),
+  refund: guest(true, paid, 'Estorno registrado',
+    'O estorno de {valor} da sua reserva em {imovel} foi registrado.', 0,
+    ['Refund recorded', 'The refund of {valor} for your booking at {imovel} was recorded.'],
+    ['Reembolso registrado', 'El reembolso de {valor} de tu reserva en {imovel} fue registrado.']),
+  chat_guest: guest(true, '/viajante?aba=mensagens', 'Nova mensagem do anfitrião',
+    'Você recebeu uma mensagem sobre {imovel}. Abra a conversa no Vemora Host para ler e responder.', 0,
+    ['New message from the host', 'You received a message about {imovel}. Open the chat on Vemora Host to read and reply.'],
+    ['Nuevo mensaje del anfitrión', 'Recibiste un mensaje sobre {imovel}. Abre la conversación en Vemora Host para leer y responder.']),
+
+  host_confirmed: host(true, '/anfitriao?aba=reservas', 'Nova reserva',
+    'Você tem uma nova reserva em {imovel}, de {entrada} a {saida}, em nome de {nome}. O valor da estadia é {total}.',
+    ['New booking', 'You have a new booking at {imovel}, from {entrada} to {saida}, under the name {nome}. The stay is worth {total}.'],
+    ['Nueva reserva', 'Tienes una nueva reserva en {imovel}, del {entrada} al {saida}, a nombre de {nome}. El valor de la estadía es {total}.']),
+  host_changed: host(true, '/anfitriao?aba=reservas', 'Reserva alterada',
+    'A reserva de {nome} em {imovel} mudou. O período agora é de {entrada} a {saida}, no valor de {total}.',
+    ['Booking changed', 'The booking of {nome} at {imovel} has changed. It now runs from {entrada} to {saida}, for {total}.'],
+    ['Reserva modificada', 'La reserva de {nome} en {imovel} cambió. Ahora es del {entrada} al {saida}, por {total}.']),
+  host_cancelled: host(true, '/anfitriao?aba=reservas', 'Reserva cancelada',
+    'A reserva de {nome} em {imovel}, de {entrada} a {saida}, foi cancelada. As datas voltaram a ficar livres.',
+    ['Booking cancelled', 'The booking of {nome} at {imovel}, from {entrada} to {saida}, was cancelled. The dates are free again.'],
+    ['Reserva cancelada', 'La reserva de {nome} en {imovel}, del {entrada} al {saida}, fue cancelada. Las fechas volvieron a quedar libres.']),
+  chat_host: host(true, '/anfitriao?aba=mensagens', 'Nova mensagem de viajante',
+    'Você recebeu uma mensagem de {nome} sobre {imovel}. Responda pela conversa no Vemora Host.',
+    ['New message from a traveler', 'You received a message from {nome} about {imovel}. Reply in the chat on Vemora Host.'],
+    ['Nuevo mensaje de un viajero', 'Recibiste un mensaje de {nome} sobre {imovel}. Responde en la conversación de Vemora Host.']),
+  listing_approved: host(false, '/anfitriao?aba=imoveis', 'Anúncio publicado',
+    'O anúncio {imovel} foi aprovado e já aparece nas buscas. Confira os preços e o calendário para receber reservas.',
+    ['Listing published', 'Your listing {imovel} was approved and already shows up in searches. Check prices and calendar to receive bookings.'],
+    ['Anuncio publicado', 'Tu anuncio {imovel} fue aprobado y ya aparece en las búsquedas. Revisa los precios y el calendario para recibir reservas.']),
+
+  listing_review: team('/admin?aba=imoveis', 'Anúncio para analisar',
+    'O anúncio {imovel}, de {nome}, aguarda a sua análise no painel.'),
+  contact_new: team('/admin?aba=contatos', 'Nova mensagem de contato',
+    'Chegou uma mensagem de {nome}. Responda em Contatos, no painel.'),
+};
+
+const line = {
+  pt: 'Reserva {codigo} · {imovel} · {metodo}. ',
+  en: 'Booking {codigo} · {imovel} · {metodo}. ',
+  es: 'Reserva {codigo} · {imovel} · {metodo}. ',
+};
+const money = {
+  reported: [['Pagamento informado', 'O viajante informou um pagamento de {valor}. Confira o crédito no extrato antes de dar baixa.']],
+  confirmed: [
+    ['Pagamento aprovado', 'O pagamento de {valor} foi aprovado e aguarda liquidação.'],
+    ['Payment approved', 'The payment of {valor} was approved and is being settled.'],
+    ['Pago aprobado', 'El pago de {valor} fue aprobado y espera la liquidación.'],
+  ],
+  paid: [
+    ['Pagamento recebido', 'O crédito de {valor} foi registrado. O repasse ao anfitrião é uma etapa separada.'],
+    ['Payment received', 'The credit of {valor} was recorded. The payout to the host is a separate step.'],
+    ['Pago recibido', 'El crédito de {valor} fue registrado. La transferencia al anfitrión es una etapa separada.'],
+  ],
+  refunding: [
+    ['Estorno em andamento', 'O estorno de {valor} está em processamento.'],
+    ['Refund in progress', 'The refund of {valor} is being processed.'],
+    ['Reembolso en curso', 'El reembolso de {valor} está en proceso.'],
+  ],
+  refunded: [
+    ['Estorno registrado', 'O estorno de {valor} foi registrado.'],
+    ['Refund recorded', 'The refund of {valor} was recorded.'],
+    ['Reembolso registrado', 'El reembolso de {valor} fue registrado.'],
+  ],
+  review: [
+    ['Pagamento em revisão', 'O lançamento de {valor} precisa de conferência. Aguarde a análise antes de pagar novamente.'],
+    ['Payment under review', 'The entry of {valor} needs to be checked. Wait for the review before paying again.'],
+    ['Pago en revisión', 'El registro de {valor} necesita verificación. Espera el análisis antes de pagar de nuevo.'],
+  ],
+  void: [
+    ['Cobrança cancelada', 'A cobrança de {valor} foi cancelada. Não utilize o código dessa cobrança.'],
+    ['Charge cancelled', 'The charge of {valor} was cancelled. Do not use the code of that charge.'],
+    ['Cobro cancelado', 'El cobro de {valor} fue cancelado. No uses el código de ese cobro.'],
+  ],
+};
+for (const [status, [pt, en, es]] of Object.entries(money))
+  for (const audience of ['guest', 'host', 'admin']) {
+    if (status === 'reported' && audience !== 'admin') continue;
+    if (audience === 'guest' && ['paid', 'refunded'].includes(status)) continue; // "payment" and "refund" cover them
+    catalog['notice_' + status + '_' + audience] = {
+      audience,
+      money: true,
+      essential: false,
+      path: { guest: paid, host: earnings, admin: '/admin?aba=financeiro' }[audience],
+      title: pt[0],
+      body: line.pt + pt[1],
+      days: 0,
+      ...(audience === 'admin' ? {} : { en: [en[0], line.en + en[1]], es: [es[0], line.es + es[1]] }),
+    };
+  }
+catalog.payment.money = catalog.refund.money = true;
+
+export const languages = ['pt', 'en', 'es'];
+export const audiences = { guest: 'Viajante', host: 'Anfitrião', admin: 'Equipe' };
+export const isStayField = (kind) => !/^(notice_|chat_|listing_|contact_)/.test(kind);
+export const fieldsFor = (kind) =>
+  kind.startsWith('notice_') ? ['nome', 'imovel', 'codigo', 'valor', 'metodo']
+    : ['payment', 'refund'].includes(kind) ? ['nome', 'imovel', 'entrada', 'saida', 'codigo', 'valor', 'metodo', 'total', 'saldo']
+    : kind === 'contact_new' ? ['nome']
+    : isStayField(kind) ? ['nome', 'imovel', 'entrada', 'saida', 'codigo', 'total', 'saldo']
+    : ['nome', 'imovel'];
+export const samples = {
+  pt: { nome: 'Marina', imovel: 'Casa do Lago', entrada: '12/03/2027', saida: '15/03/2027', codigo: 'a1b2c3d4', total: 'R$ 1.260,00', saldo: 'R$ 840,00', valor: 'R$ 420,00', metodo: 'Pix' },
+  en: { nome: 'Marina', imovel: 'Lake House', entrada: 'Mar 12, 2027', saida: 'Mar 15, 2027', codigo: 'a1b2c3d4', total: 'R$1,260.00', saldo: 'R$840.00', valor: 'R$420.00', metodo: 'Pix' },
+  es: { nome: 'Marina', imovel: 'Casa del Lago', entrada: '12 mar 2027', saida: '15 mar 2027', codigo: 'a1b2c3d4', total: 'R$ 1.260,00', saldo: 'R$ 840,00', valor: 'R$ 420,00', metodo: 'Pix' },
+};
+export const openLabel = { pt: 'Abrir no Vemora Host', en: 'Open Vemora Host', es: 'Abrir en Vemora Host' };
+
+// The text in the reader's language. A Portuguese text changed in the panel has no translation of
+// its own, so everyone reads it in Portuguese until the team writes the other versions.
+export function textFor(kind, rule, lang) {
+  const base = catalog[kind];
+  if (lang !== 'pt' && base[lang]) {
+    if (rule?.[lang]) return { lang, title: base[lang][0], body: rule[lang] };
+    if (!rule || rule.body === base.body) return { lang, title: base[lang][0], body: base[lang][1] };
+  }
+  return { lang: 'pt', title: base.title, body: rule?.body || base.body };
+}
+export const fill = (text, values) => text.replace(/\{([a-z]+)\}/g, (_, key) => values[key] ?? '');
+const locales = { pt: 'pt-BR', en: 'en-US', es: 'es' };
+export const formats = {
+  // Spanish writes 1.260,00 like Portuguese; the symbol stays R$ in every language.
+  money: (cents, lang) =>
+    (lang === 'en' ? 'R$' : 'R$ ') + (cents / 100).toLocaleString(lang === 'en' ? 'en-US' : 'pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  date: (day, lang) =>
+    lang === 'pt' ? day.split('-').reverse().join('/') : new Date(day + 'T12:00:00Z').toLocaleDateString(locales[lang], { timeZone: 'UTC', dateStyle: 'medium' }),
+};

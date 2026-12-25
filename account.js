@@ -12,7 +12,7 @@ import {
 import { encodeBase32, newTotpSecret, verifyTotp } from './totp.js';
 import { todayISO } from './src/rules.js';
 
-const issuer = 'Nó Stay';
+const issuer = 'Vemora Host';
 
 // Account self-service: two-factor enrollment, profile, data export and deletion.
 export function installAccount({ api, db, transaction, fail, json, limit, clean, env = process.env }) {
@@ -158,13 +158,13 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
     const payload = {
       exportedAt: new Date().toISOString(),
       notice:
-        'Cópia dos dados pessoais associados à sua conta no Nó Stay. Guarde este arquivo em local privado.',
+        'Cópia dos dados pessoais associados à sua conta no Vemora Host. Guarde este arquivo em local privado.',
       profile: db.prepare('SELECT id,name,email,phone,host FROM users WHERE id=?').get(id),
       emailVerifiedAt:
         db.prepare('SELECT verified_at FROM verified_emails WHERE user=?').get(id)?.verified_at ?? null,
       twoFactorEnabled: !!mfaRow(id)?.enabled,
       contactPreferences:
-        db.prepare('SELECT email,whatsapp,phone,changed FROM guest_options WHERE user=?').get(id) ??
+        db.prepare('SELECT email,whatsapp,phone,changed,offers_email,offers_whatsapp FROM guest_options WHERE user=?').get(id) ??
         null,
       bookings,
       payments: all(
@@ -221,6 +221,7 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
       for (const table of [
         'sessions',
         'guest_options',
+        'wa_people',
         'user_mfa',
         'mfa_recovery',
         'account_tokens',
@@ -232,6 +233,9 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
         "UPDATE outbox SET state='skipped',info='Conta excluída' WHERE recipient=? AND state IN ('waiting','retry')",
       ).run(id);
       db.prepare('UPDATE outbox SET body=NULL WHERE recipient=?').run(id);
+      db.prepare(
+        "UPDATE direct_jobs SET body=NULL,data='{}',state=CASE WHEN state IN ('waiting','retry') THEN 'skipped' ELSE state END WHERE recipient=?",
+      ).run(id);
       db.prepare(
         "UPDATE feedback SET comment='' WHERE booking IN (SELECT id FROM bookings WHERE user=?)",
       ).run(id);

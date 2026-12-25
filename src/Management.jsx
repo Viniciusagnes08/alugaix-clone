@@ -982,8 +982,9 @@ export function Contacts() {
                 <span>
                   {m.name}
                   <small>
-                    <a href={'mailto:' + m.email}>{m.email}</a>
-                    {m.phone ? ' · ' + m.phone : ''}
+                    {m.email && <a href={'mailto:' + m.email}>{m.email}</a>}
+                    {m.email && m.phone ? ' · ' : ''}
+                    {m.phone}
                   </small>
                 </span>
               </span>
@@ -995,7 +996,10 @@ export function Contacts() {
             </td>
             <td>
               <div className="controls">
-                <a className="button-link" href={'mailto:' + m.email + '?subject=' + encodeURIComponent('Vemora Host: ' + m.topicLabel)}>
+                <a
+                  className="button-link"
+                  href={m.topic === 'whatsapp' && m.phone ? 'https://wa.me/' + m.phone.replace(/\D/g, '') : 'mailto:' + m.email + '?subject=' + encodeURIComponent('Vemora Host: ' + m.topicLabel)}
+                >
                   Responder
                 </a>
                 <button disabled={busy === m.id} onClick={() => mark(m)}>

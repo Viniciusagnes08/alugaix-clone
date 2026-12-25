@@ -5,16 +5,18 @@ import { tr, lang } from './i18n';
 import { Heart, X } from 'lucide-react';
 export const Site = createContext(null);
 export const useSite = () => useContext(Site);
+// Messages follow the language used on the site; the panel is always in Portuguese and says nothing.
+const spoken = typeof window !== 'undefined' && !/^\/admin(\/|$)/.test(window.location.pathname) ? { 'X-Vemora-Lang': lang } : {};
 export async function request(route, body) {
   const res = await fetch(
     '/api/' + route,
     body
       ? {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Nostay': '1' },
+          headers: { 'Content-Type': 'application/json', 'X-Nostay': '1', ...spoken },
           body: JSON.stringify(body),
         }
-      : {},
+      : { headers: spoken },
   );
   const data = await res.json().catch(() => null);
   if (!res.ok || !data)

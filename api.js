@@ -1,7 +1,7 @@
 import {installNotices,migrateNotices} from './payment-notices.js';
 import { googleLogin } from './google.js';
 import { installExchange } from './exchange.js';
-import { automation, migrateAutomation } from './automation.js';
+import { automation, migrateAutomation, migrateDirect } from './automation.js';
 import { externalRanges } from './availability.js';
 import { migrateCalendar } from './calendar-sync.js';
 import { finance, migrateFinance } from './finance.js';
@@ -14,7 +14,9 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { digest, hashPassword, matchesPassword, validOrigin } from './security.js';
 import { migrateMfa, mfaKey, payoutKey, bankKey, consumeMfaFactor } from './mfa-storage.js';
 import { migrateAccountTokens, issueAccountToken, consumeAccountToken } from './account-tokens.js';
-import { accountMailConfig, sendAccountMail } from './account-mail.js';
+import { createChannels, migrateChannels } from './channels.js';
+import { campaigns as createCampaigns, migrateCampaigns } from './campaigns.js';
+import { installContactLinks } from './contact-links.js';
 import { installAccount } from './account.js';
 import { installContact, migrateContact } from './contact.js';
 import sharp from 'sharp';
@@ -119,7 +121,7 @@ export function createApi(file, gateway = null, options = {}) {
     !!db.prepare('SELECT 1 FROM verified_emails WHERE user=? AND email=?').get(user.id, user.email);
   // When account e-mail works, publishing and booking need a confirmed address.
   const requireVerified = (user) => {
-    if (accountMailConfig(env) && !user.admin && !verifiedEmail(user))
+    if (channels.accountReady() && !user.admin && !verifiedEmail(user))
       fail('Confirme seu e-mail em Minha conta antes de continuar.', 403);
   };
   const getStay = (id) => asStay(db.prepare('SELECT * FROM listings WHERE id=?').get(id));
@@ -150,6 +152,9 @@ export function createApi(file, gateway = null, options = {}) {
     migrateAutomation(db);
     migrateCalendar(db);
     migrateContact(db);
+    migrateDirect(db);
+    migrateChannels(db);
+    migrateCampaigns(db);
     for (const s of stays) {
       if (getStay(s.id)) continue;
       const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
@@ -175,6 +180,11 @@ export function createApi(file, gateway = null, options = {}) {
   });
   const api = express.Router();
   api.get('/calendar/:token.ics', (req, res) => automations.serve(req, res));
+  const channels = createChannels({
+    db, transaction, fail, env, clock: options.clock, fetcher: options.send, makeSmtp: options.makeSmtp,
+    reauth: (req) => requireMfa(req, req.account.id, Date.now()),
+  });
+  installContactLinks({ api, channels, keep: (m) => inbox.fromWhatsApp(m) });
   const billing = finance({
     db,
     transaction,
@@ -199,10 +209,16 @@ export function createApi(file, gateway = null, options = {}) {
     req.token = digest(req.headers.cookie?.match(/(?:^|;\s*)nostay=([a-f0-9]{64})(?:;|$)/)?.[1] || '');
     req.account = db
       .prepare(
-        'SELECT id,name,email,admin,master,grants,marketMode FROM users JOIN sessions ON sessions.user=users.id WHERE disabled=0 AND token=? AND expires>?',
+        'SELECT id,name,email,lang,admin,master,grants,marketMode FROM users JOIN sessions ON sessions.user=users.id WHERE disabled=0 AND token=? AND expires>?',
       )
       .get(req.token, Date.now());
     req.account = accountAccess(req.account);
+    // Messages follow the language the person last used on the site.
+    const lang = req.get('X-Vemora-Lang');
+    if (req.account && ['pt', 'en', 'es'].includes(lang) && lang !== req.account.lang) {
+      db.prepare('UPDATE users SET lang=? WHERE id=?').run(lang, req.account.id);
+      req.account.lang = lang;
+    }
     next();
   });
   api.get('/photos/:id', (req, res) => {
@@ -245,7 +261,7 @@ export function createApi(file, gateway = null, options = {}) {
       payments: billing.mode(),
       exchange: exchange.current(),
       user: user ? { ...user, verified: verifiedEmail(user) } : null,
-      rules: { maxNights: limits.nights, maxOpen: limits.open, verify: !!accountMailConfig(env), mfa: !!mfaKey(env) },
+      rules: { maxNights: limits.nights, maxOpen: limits.open, verify: channels.accountReady(), mfa: !!mfaKey(env) },
       list,
       ranges: ranges(),
       mine,
@@ -362,14 +378,13 @@ export function createApi(file, gateway = null, options = {}) {
     },
   });
   api.post('/password/forgot', authLimit, json, async (req, res) => {
-    const config = accountMailConfig();
-    if (!config) return res.status(503).json({ error: 'Recuperação de senha temporariamente indisponível.' });
+    if (!channels.accountReady()) return res.status(503).json({ error: 'Recuperação de senha temporariamente indisponível.' });
     const email = clean(req.body?.email, 254).toLowerCase();
-    const user = db.prepare('SELECT id,email FROM users WHERE email=? AND disabled=0 AND pending=0').get(email);
+    const user = db.prepare('SELECT id,email,lang FROM users WHERE email=? AND disabled=0 AND pending=0').get(email);
+    // Same answer and timing whether the account exists or not.
     if (user) {
       const token = transaction(() => issueAccountToken(db, user.id, 'reset'));
-      try { await sendAccountMail(config, user.email, 'reset', token); }
-      catch { console.error('Falha no envio de recuperação de conta.'); }
+      channels.sendAccount(user, 'reset', token).catch(() => console.error('Falha no envio de recuperação de conta.'));
     }
     res.json({ ok: true });
   });
@@ -414,17 +429,16 @@ export function createApi(file, gateway = null, options = {}) {
     const verified = db.prepare('SELECT verified_at FROM verified_emails WHERE user=? AND email=?').get(req.account.id, req.account.email);
     const sessions = db.prepare('SELECT token,expires FROM sessions WHERE user=? AND expires>? ORDER BY expires DESC').all(req.account.id, Date.now());
     res.json({ email: req.account.email, verified: !!verified, verifiedAt: verified?.verified_at ?? null,
-      mailAvailable: !!accountMailConfig(), sessions: sessions.map(s => ({ current: s.token === req.token, expires: s.expires })) });
+      mailAvailable: channels.accountReady(!!req.account.admin), sessions: sessions.map(s => ({ current: s.token === req.token, expires: s.expires })) });
   });
   api.post('/sessions/revoke-others', authLimit, json, (req, res) => {
     const result = db.prepare('DELETE FROM sessions WHERE user=? AND token<>?').run(req.account.id, req.token);
     res.json({ ok: true, revoked: Number(result.changes) });
   });
   api.post('/email/request', authLimit, json, async (req, res) => {
-    const config = accountMailConfig();
-    if (!config) return res.status(503).json({ error: 'Confirmação de e-mail temporariamente indisponível.' });
+    if (!channels.accountReady(!!req.account.admin)) return res.status(503).json({ error: 'Confirmação de e-mail temporariamente indisponível.' });
     const token = transaction(() => issueAccountToken(db, req.account.id, 'verify'));
-    try { await sendAccountMail(config, req.account.email, 'verify', token); }
+    try { await channels.sendAccount(req.account, 'verify', token); }
     catch { return res.status(503).json({ error: 'Não foi possível enviar a confirmação.' }); }
     res.json({ ok: true });
   });
@@ -499,7 +513,8 @@ export function createApi(file, gateway = null, options = {}) {
     if (!allowed(req.account,'automacoes')) fail('Módulo sem acesso.',403);
     next();
   });
-  const automations = automation({ api, db, transaction, fail, ...options });
+  const campaigns = createCampaigns({ db, transaction, fail, channels, clock: options.clock || Date.now });
+  const automations = automation({ api, db, transaction, fail, ...options, channels, campaigns });
   const findPlace = geocoder({ agent: 'VemoraHost/1.0 (' + (env.NOSTAY_PUBLIC_URL || 'local') + ')', ...options.geo });
   api.get('/places', rateLimit({ limit: 40, windowMs: 600000 }), async (req, res) => {
     const query = clean(req.query.q, 150);

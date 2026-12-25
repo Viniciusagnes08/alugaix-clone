@@ -8,6 +8,7 @@ import { randomUUID, createHash, createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import express from 'express';
 import { createApi } from '../api.js';
+import { connect, providers } from './fake-providers.js';
 import { todayISO, addDays } from '../src/rules.js';
 import { parseCalendar, calendarUrl } from '../calendar-sync.js';
 const today = todayISO(),
@@ -15,25 +16,16 @@ const today = todayISO(),
 async function setup(t, options = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'nostay-auto-')),
     file = join(folder, 'test.sqlite');
-  let now = Date.now() + 5000;
-  const sent = [];
+  // Channels are connected a minute ago, so what happens now is new.
+  let now = Date.now() - 60000;
+  const fake = providers();
   const env = {
-    NOSTAY_SEND: 'live',
     NOSTAY_PUBLIC_URL: 'https://stay.example.test',
     NOSTAY_CRM_SECRET: 'x'.repeat(32),
     NOSTAY_CRM_WEBHOOK: 'https://crm.example.test',
-    RESEND_API_KEY: 'test',
-    NOSTAY_FROM: 'test@example.test',
-    TWILIO_ACCOUNT_SID: 'AC' + 'a'.repeat(32),
-    TWILIO_AUTH_TOKEN: 'test',
-    TWILIO_WHATSAPP_FROM: '+5511999999999',
-    TWILIO_CONTENT_SID: 'HX' + '1'.repeat(32),
+    NOSTAY_MFA_KEY: 'ab'.repeat(32),
   };
-  const send = async (url, req) => {
-    sent.push({ url, ...req });
-    return Response.json({ id: 'email', sid: 'whatsapp' });
-  };
-  const store = createApi(file, null, { clock: () => now, env, send, ...options }),
+  const store = createApi(file, null, { clock: () => now, env, send: fake.fetcher, ...options }),
     app = express();
   const db = new DatabaseSync(file);
   app.use('/api', store.api);
@@ -81,31 +73,41 @@ async function setup(t, options = {}) {
     db
       .prepare('INSERT INTO bookings(id,stayId,user,start,end,guests,total) VALUES(?,1,2,?,?,1,431.01)')
       .run(book, day(40), day(42));
+  if (options.live) await connect(admin, fake);
+  now += 65000;
   const go = (n, h = 12) => {
     now = Date.parse(day(n) + 'T' + h + ':00:00-03:00');
   };
-  return { book, admin, guest, other, db, reserve, go, sent, env, run: store.run, base };
+  return { book, admin, guest, other, db, reserve, go, fake, env, run: store.run, base };
 }
 const prefs = { action: 'preferences', email: true, whatsapp: true, phone: '+55 (45) 99999-9999' };
 test('autorização, entrega única por canal, CRM assinado e revogação antes do lembrete', async (t) => {
-  const { admin, guest, other, go, sent, env, run, reserve } = await setup(t);
+  const { admin, guest, other, go, fake, env, run, reserve } = await setup(t, { live: true });
   await other(null, 403, 'admin/automation');
   await guest({ ...prefs, phone: '123' }, 400);
   await guest(prefs);
   reserve();
   await Promise.all([run(), run()]);
   await run();
-  assert.equal(sent.length, 3);
+  // One message for the traveler in each channel, and an e-mail for the host.
+  assert.deepEqual(fake.mail.map((m) => m.to[0]), ['2@example.test', '3@example.test']);
+  assert.equal(fake.wa.length, 1);
+  assert.equal(fake.crm.length, 1);
   assert.equal((await guest()).inbox[0].kind, 'confirmed');
   assert.deepEqual((await other()).inbox, []);
   await guest({ action: 'seen' });
   assert.equal((await guest()).inbox[0].seen, 1);
-  const mail = sent.find((x) => x.url.includes('resend'));
-  assert.equal(JSON.parse(mail.body).to[0], '2@example.test');
-  const wa = new URLSearchParams(sent.find((x) => x.url.includes('twilio')).body);
-  assert.equal(wa.get('To'), 'whatsapp:+5545999999999');
-  assert.equal(JSON.parse(wa.get('ContentVariables'))['3'], env.NOSTAY_PUBLIC_URL + '/viagens');
-  const crm = sent.find((x) => x.url === env.NOSTAY_CRM_WEBHOOK);
+  const [mail, toHost] = fake.mail;
+  assert.equal(mail.subject, 'Reserva confirmada · Vemora Host');
+  assert.match(mail.html, /R\$&nbsp;431,01/);
+  assert.match(mail.html, /stay\.example\.test\/viajante\?aba=viagens/);
+  assert.match(toHost.subject, /Nova reserva/);
+  assert.match(toHost.text, /em nome de Nome 2/);
+  const [wa] = fake.wa;
+  assert.equal(wa.to, '5545999999999');
+  assert.match(wa.template.name, /^vemora_confirmed_[a-f0-9]{8}$/);
+  assert.equal(wa.template.components[0].parameters.find((p) => p.parameter_name === 'total').text, 'R$ 431,01');
+  const [crm] = fake.crm;
   assert.equal(
     crm.headers['X-Nostay-Signature'],
     createHmac('sha256', env.NOSTAY_CRM_SECRET).update(crm.body).digest('hex'),
@@ -114,12 +116,12 @@ test('autorização, entrega única por canal, CRM assinado e revogação antes 
   await guest({ action: 'preferences' });
   go(37);
   await run();
-  assert.equal(sent.length, 4);
-  assert.equal(JSON.parse(sent.at(-1).body).event, 'reminder');
-  assert.equal((await admin()).list.filter((x) => x.state === 'accepted').length, 4);
+  assert.equal(fake.mail.length + fake.wa.length, 3);
+  assert.equal(JSON.parse(fake.crm.at(-1).body).event, 'reminder');
+  assert.equal((await admin()).list.filter((x) => x.state === 'accepted').length, 5);
 });
 test('quitação suprime lembrete, guia protegido por data e pesquisa única da reserva', async (t) => {
-  const { admin, guest, other, book, reserve, go, run, sent } = await setup(t);
+  const { admin, guest, other, book, reserve, go, run, fake } = await setup(t, { live: true });
   await admin({ action: 'guide', stay: 1, body: 'Portaria B' });
   reserve();
   const rate = { action: 'rate', booking: book, score: 5, comment: 'Ótima localização' };
@@ -148,7 +150,7 @@ test('quitação suprime lembrete, guia protegido por data e pesquisa única da 
   assert.deepEqual((await other()).trips, []);
   go(42);
   await run();
-  assert.ok(sent.every((x) => !x.body.includes('Portaria B')));
+  assert.ok(fake.mail.length && !JSON.stringify([fake.mail, fake.wa, fake.crm]).includes('Portaria B'));
   const last = await guest();
   assert.equal(last.trips[0].guide, '');
   assert.ok(last.inbox.some((x) => x.kind === 'survey'));
@@ -160,7 +162,7 @@ test('quitação suprime lembrete, guia protegido por data e pesquisa única da 
   assert.equal((await admin()).feedback[0].handled, 1);
 });
 test('alteração substitui fila anterior, cancelamento suspende todos os próximos avisos', async (t) => {
-  const { guest, admin, reserve, run, db, book, go, sent } = await setup(t);
+  const { guest, admin, reserve, run, db, book, go, fake } = await setup(t, { live: true });
   db.exec("UPDATE listings SET data=json_set(data,'$.demo',1) WHERE id=1");
   await guest(prefs);
   reserve();
@@ -170,7 +172,7 @@ test('alteração substitui fila anterior, cancelamento suspende todos os próxi
   await guest({}, 200, 'bookings/' + book + '/cancel');
   go(43);
   await run();
-  assert.equal(sent.length, 0);
+  assert.equal(fake.mail.length + fake.wa.length + fake.crm.length, 0);
   assert.deepEqual((await guest()).inbox.map((j) => j.kind).sort(), [
     'cancelled',
     'changed',
@@ -181,31 +183,28 @@ test('alteração substitui fila anterior, cancelamento suspende todos os próxi
     false,
   );
 });
-test('reenvio usa a mesma chave e uma falha ambígua do WhatsApp exige revisão', async (t) => {
-  const ids = [];
-  let count = 0;
-  const { guest, admin, go, reserve, run } = await setup(t, {
-    send: async (url, { headers }) => {
-      if (url.includes('twilio')) {
-        count++;
-        throw Error();
-      }
-      if (url.includes('resend')) {
-        ids.push(headers['Idempotency-Key']);
-        if (ids.length === 1) return new Response(null, { status: 503 });
-      }
-      return Response.json({ id: 'ok' });
-    },
-  });
+test('servidor ocupado tenta de novo, e resposta ambígua exige revisão antes de reenviar', async (t) => {
+  const { guest, admin, go, reserve, run, fake } = await setup(t, { live: true });
+  let tries = 0,
+    calls = 0;
+  fake.mailStatus = (b) => (b.to[0] === '2@example.test' && ++tries === 1 ? 429 : 204);
+  fake.waAnswer = () => {
+    calls++;
+    throw Error('timeout');
+  };
   await guest(prefs);
   reserve();
   await run();
   go(1);
   await run();
-  assert.equal(count, 1);
-  assert.equal(ids.length, 2);
-  assert.equal(ids[0], ids[1]);
-  assert.ok((await admin()).list.some((x) => x.state === 'check' && x.channel === 'whatsapp'));
+  await run();
+  assert.equal(tries, 2);
+  assert.equal(calls, 1);
+  const stuck = (await admin()).list.find((x) => x.state === 'check' && x.channel === 'whatsapp');
+  fake.waAnswer = null;
+  await admin({ action: 'retry', id: stuck.id });
+  await run();
+  assert.equal(fake.wa.length, 1);
 });
 const date = (n) => day(n).replaceAll('-', '');
 const ics = (a, b, extra = '') =>

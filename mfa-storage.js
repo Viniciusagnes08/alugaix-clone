@@ -12,6 +12,20 @@ const derive = (env, use) => {
 };
 export const payoutKey = (env = process.env) => derive(env, 'vemora host payout keys');
 export const bankKey = (env = process.env) => derive(env, 'vemora host bank link');
+export const channelKey = (env = process.env) => derive(env, 'vemora host message channels');
+export const contactLinkKey = (env = process.env) => derive(env, 'vemora host contact links');
+// Credentials typed in the panel: base64 of iv, data and tag.
+export function sealText(key, text) {
+  const iv = randomBytes(12),
+    cipher = createCipheriv('aes-256-gcm', key, iv);
+  return Buffer.concat([iv, cipher.update(text, 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64');
+}
+export function openText(key, sealed) {
+  const bytes = Buffer.from(sealed, 'base64');
+  const cipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
+  cipher.setAuthTag(bytes.subarray(-16));
+  return Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString('utf8');
+}
 export function sealSecret(key, secret, user) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm',key,iv);
