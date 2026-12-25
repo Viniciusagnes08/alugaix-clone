@@ -11,7 +11,7 @@ export function migrateAutomation(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS guest_options(user INTEGER PRIMARY KEY REFERENCES users,email INTEGER NOT NULL,whatsapp INTEGER NOT NULL,phone TEXT,changed INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS guest_guides(stay INTEGER PRIMARY KEY REFERENCES listings,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS feedback(booking TEXT PRIMARY KEY REFERENCES bookings,score INTEGER NOT NULL CHECK(score BETWEEN 1 AND 5),comment TEXT NOT NULL,created INTEGER NOT NULL,handled INTEGER DEFAULT 0);
- CREATE TABLE IF NOT EXISTS routines(kind TEXT PRIMARY KEY,body TEXT NOT NULL,days INTEGER,enabled INTEGER NOT NULL DEFAULT 1,email INTEGER DEFAULT 1,whatsapp INTEGER DEFAULT 1,crm INTEGER DEFAULT 1);
+ CREATE TABLE IF NOT EXISTS routines(kind TEXT PRIMARY KEY,body TEXT NOT NULL,days INTEGER,enabled INTEGER NOT NULL DEFAULT 1,email INTEGER DEFAULT 1,whatsapp INTEGER DEFAULT 1);
  CREATE TABLE IF NOT EXISTS journeys(booking TEXT PRIMARY KEY REFERENCES bookings,rev INTEGER NOT NULL,kind TEXT NOT NULL,changed INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS journey_pending(booking TEXT PRIMARY KEY REFERENCES bookings);
  CREATE TRIGGER IF NOT EXISTS new_pending AFTER INSERT ON journeys BEGIN
@@ -62,10 +62,10 @@ const localTime = (date, hour) =>
   Date.parse(date + 'T' + String(hour).padStart(2, '0') + ':00:00-03:00');
 const afterStay = (r, now) => !!r.departure || now >= localTime(r.end, 10);
 const ended = (r, now) => !r.cancelled && afterStay(r, now);
-const names = { inbox: 'Minhas viagens', email: 'E-mail', whatsapp: 'WhatsApp', crm: 'CRM' };
+const names = { inbox: 'Minhas viagens', email: 'E-mail', whatsapp: 'WhatsApp' };
 const external = ['email', 'whatsapp'];
 const hour = 3600000;
-const loaded = `SELECT b.*,j.rev,j.kind AS event,j.changed,l.data,u.email AS address,u.name,c.owner
+const loaded = `SELECT b.*,j.rev,j.kind AS event,j.changed,l.data,u.name,c.owner
  FROM bookings b JOIN journeys j ON j.booking=b.id JOIN listings l ON l.id=b.stayId JOIN users u ON u.id=b.user LEFT JOIN contracts c ON c.booking=b.id`;
 // Without a saved choice, booking e-mails go out and WhatsApp does not: Meta asks for an opt-in.
 const reader = `SELECT u.id,u.name,u.email,u.lang,u.admin,u.disabled,u.pending,coalesce(o.phone,'') AS phone,coalesce(o.email,1) AS wants_email,coalesce(o.whatsapp,0) AS wants_whatsapp,
@@ -117,7 +117,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
     ).run();
     function enqueue(r, kind, when, source = '') {
       const inside = catalog[kind].audience === 'guest' && !isNotice(kind);
-      for (const channel of [...(inside ? ['inbox'] : []), ...external, ...(inside && channels.ready('crm') ? ['crm'] : [])])
+      for (const channel of inside ? ['inbox', ...external] : external)
         save.run(randomUUID(), r.id, r.user, source ? 0 : r.rev, kind, channel, source, when, when, now);
     }
     // Only replan reservations affected by a booking change or new reminder timing.
@@ -246,29 +246,13 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
       saldo: formats.money(s.due, lang),
       ...(tx ? { valor: formats.money(tx.cents, lang), metodo: methods[lang][tx.method] || tx.method } : {}),
     });
-    const inside = ['inbox', 'crm'].includes(job.channel);
+    const inside = job.channel === 'inbox';
     const message = compose(job.kind, inside ? { ...person, lang: 'pt' } : person, values, {
       photo: ['confirmed', 'checkin', 'host_confirmed'].includes(job.kind) ? ownPhoto(stay) : '',
     });
-    if (job.channel !== 'crm') {
-      const no = inside ? (!person || person.disabled || person.pending ? 'Conta inativa ou convite pendente' : '') : refusal(person, job.channel);
-      if (no) return { skip: no, message };
-    }
-    const detail = {
-      event: job.kind,
-      booking: r.id,
-      listing: r.stayId,
-      guest: r.user,
-      name: r.name,
-      email: r.address,
-      arrival: r.start,
-      departure: r.end,
-      totalCents: s.total,
-      balanceCents: s.due,
-      cancelled: !!r.cancelled,
-      transaction: job.source || undefined,
-    };
-    return { message, person, detail, demo: !!stay.demo };
+    const no = inside ? (!person || person.disabled || person.pending ? 'Conta inativa ou convite pendente' : '') : refusal(person, job.channel);
+    if (no) return { skip: no, message };
+    return { message, person, demo: !!stay.demo };
   }
   function renderDirect(job) {
     const person = db.prepare(reader).get(job.recipient);
@@ -287,7 +271,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
   // Returns what must be sent, or records why nothing leaves.
   function prepare(table, job) {
     const born = job.scheduled ?? job.created;
-    const { skip, message, person, detail, demo } = table === 'outbox' ? render(job) : renderDirect(job);
+    const { skip, message, person, demo } = table === 'outbox' ? render(job) : renderDirect(job);
     if (skip) return void complete(table, job, 'skipped', skip);
     if (job.channel === 'inbox') return void complete(table, job, 'published', 'Em Minhas viagens', message.text);
     const kind = message.kind;
@@ -295,7 +279,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
     if (/^Modelo/.test(reason) && clock() - born < 24 * hour) return void complete(table, job, 'waiting', reason, message.text, { due: clock() + hour / 2 });
     if (reason) return void complete(table, job, 'preview', reason, message.text);
     db.prepare(`UPDATE ${table} SET state='sending',updated=?,attempts=attempts+1,body=?${table === 'outbox' ? ',live=1' : ''} WHERE id=?`).run(clock(), message.text, job.id);
-    return { message, person, detail };
+    return { message, person };
   }
   const claim = {
     outbox: "SELECT * FROM outbox WHERE state IN ('waiting','retry') AND due<=? AND channel<>'inbox' ORDER BY due LIMIT 1",
@@ -319,7 +303,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
     if (!next.out) return true;
     const { job, out } = next,
       born = job.scheduled ?? job.created;
-    const { state, info, until, remote } = await channels.push(job.channel, out.message, out.person, { id: job.id, detail: out.detail });
+    const { state, info, until, remote } = await channels.push(job.channel, out.message, out.person);
     if (state === 'hold') {
       // The channel is the problem, not this message: it waits without spending attempts, for two days at most.
       db.prepare(`UPDATE ${table} SET attempts=attempts-1 WHERE id=?`).run(job.id);
@@ -477,8 +461,8 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
           if (/[{}]/.test(body.replace(/\{([a-z]+)\}/g, (all, k) => (known.includes(k) ? '' : all)))) fail('Use somente os campos indicados no modelo.');
           return body;
         });
-        db.prepare('UPDATE routines SET enabled=?,body=?,en=?,es=?,days=?,email=?,whatsapp=?,crm=? WHERE kind=?').run(
-          +!!b.enabled, texts[0], c.en ? texts[1] || null : null, c.es ? texts[2] || null : null, b.days, +!!b.email, +!!b.whatsapp, +!!b.crm, b.kind);
+        db.prepare('UPDATE routines SET enabled=?,body=?,en=?,es=?,days=?,email=?,whatsapp=? WHERE kind=?').run(
+          +!!b.enabled, texts[0], c.en ? texts[1] || null : null, c.es ? texts[2] || null : null, b.days, +!!b.email, +!!b.whatsapp, b.kind);
         record(db, actor, 'Automação atualizada', c.title);
       } else if (b.action === 'guide') {
         if (!db.prepare('SELECT 1 FROM listings WHERE id=?').get(b.stay)) fail('Imóvel inválido.');

@@ -1,4 +1,4 @@
-// Outgoing channels: e-mail, WhatsApp and the CRM webhook. The master connects them in the panel;
+// Outgoing channels: e-mail and WhatsApp. The master connects them in the panel;
 // credentials stay encrypted in the database and never go back to the screen.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { record } from './admin.js';
@@ -34,6 +34,8 @@ export function migrateChannels(db) {
     CREATE INDEX IF NOT EXISTS wa_template_kind ON wa_templates(kind,lang,status);
     CREATE TABLE IF NOT EXISTS wa_people(contact TEXT PRIMARY KEY,user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE);
     CREATE INDEX IF NOT EXISTS outbox_remote ON outbox(remote) WHERE remote IS NOT NULL;`);
+  // There is no CRM: the column and the simulated entries of the old webhook go away.
+  if (columns('routines').includes('crm')) db.exec("ALTER TABLE routines DROP COLUMN crm; DELETE FROM outbox WHERE channel='crm'");
   if (db.prepare("INSERT OR IGNORE INTO message_mode VALUES(1,'off',0)").run().changes)
     // Meta charges per message, so WhatsApp starts only in the notices that people act on.
     for (const [kind, c] of Object.entries(catalog))
@@ -78,14 +80,7 @@ export function createChannels({ db, transaction, fail, env, clock = Date.now, f
   const mailer = (c) => mailTransport(c, { fetcher, makeSmtp });
   const meta = (c) => whatsapp(c, { fetcher });
 
-  const crm = (() => {
-    try {
-      return new URL(env.NOSTAY_CRM_WEBHOOK).protocol === 'https:' && env.NOSTAY_CRM_SECRET?.length >= 32;
-    } catch {
-      return false;
-    }
-  })();
-  const ready = (channel) => (channel === 'crm' ? crm : !!config(channel));
+  const ready = (channel) => !!config(channel);
 
   // ---- WhatsApp templates
   const rule = (kind) => db.prepare('SELECT * FROM routines WHERE kind=?').get(kind);
@@ -178,7 +173,6 @@ export function createChannels({ db, transaction, fail, env, clock = Date.now, f
 
   // Why a message would not leave right now ('' when it can).
   function blocked(channel, { kind, lang = 'pt', admin = false, at = Infinity } = {}) {
-    if (channel === 'crm') return mode() !== 'live' ? 'Envio em simulação' : crm ? '' : 'CRM não configurado';
     if (mode() === 'off') return 'Envio em simulação';
     if (mode() === 'test' && !admin) return 'Modo de teste: só a equipe recebe';
     const c = config(channel);
@@ -204,8 +198,7 @@ export function createChannels({ db, transaction, fail, env, clock = Date.now, f
     return result;
   }
   // message: {kind, lang, title, text, values, path, button, photo, facts, offer}
-  async function push(channel, message, to, { id, detail, priority = 'notice' } = {}) {
-    if (channel === 'crm') return pushCrm(id, detail);
+  async function push(channel, message, to, { priority = 'notice' } = {}) {
     if (channel === 'email')
       return sendMail(
         to.email,
@@ -219,23 +212,6 @@ export function createChannels({ db, transaction, fail, env, clock = Date.now, f
     Object.assign(health.whatsapp, { problem: result.problem || (result.state === 'accepted' ? '' : health.whatsapp.problem), at: clock() });
     return result;
   }
-  async function pushCrm(id, detail) {
-    const body = JSON.stringify({ eventId: id, ...detail });
-    try {
-      const res = await (fetcher || fetch)(env.NOSTAY_CRM_WEBHOOK, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': id, 'X-Nostay-Signature': createHmac('sha256', env.NOSTAY_CRM_SECRET).update(body).digest('hex') },
-        body,
-        redirect: 'error',
-        signal: AbortSignal.timeout(12000),
-      });
-      const info = 'HTTP ' + res.status;
-      return { state: res.ok ? 'accepted' : res.status === 429 || res.status >= 500 ? 'retry' : 'failed', info };
-    } catch {
-      return { state: 'retry', info: 'Sem confirmação do provedor' };
-    }
-  }
-
   // ---- Account messages: confirm the address, create a new password
   const accountTexts = {
     reset: {
@@ -478,7 +454,6 @@ export function createChannels({ db, transaction, fail, env, clock = Date.now, f
         ...(master && mail.provider === 'smtp' ? { host: mail.host, port: mail.port, user: mail.user } : {}) } : { on: false },
       whatsapp: wa ? { on: true, ...wa.profile, subscribed: wa.subscribed, ...health.whatsapp,
         ...(master ? { phoneId: wa.phoneId, wabaId: wa.wabaId, version: wa.version, hook: base + '/api/hooks/whatsapp', verify: wa.verify } : {}) } : { on: false, version },
-      crm: { on: crm },
       templates: wa ? templates() : [],
       work: { ...work },
     };

@@ -1,6 +1,6 @@
 // Panel for the outgoing channels, the WhatsApp templates and the campaigns (Portuguese only).
 import React, { useEffect, useRef, useState } from 'react';
-import { CalendarClock, Check, CircleAlert, CircleCheck, Copy, FlaskConical, Mail, Megaphone, MessagesSquare, MonitorPlay, Plug, Plus, RefreshCw, Send } from 'lucide-react';
+import { CalendarClock, Check, CircleAlert, CircleCheck, Copy, FlaskConical, Mail, Megaphone, MessagesSquare, MonitorPlay, Plus, RefreshCw, Send } from 'lucide-react';
 import { emailHtml } from './communication';
 import { stamp } from './GuestCenter';
 import { request, Modal, useSite } from './Store';
@@ -409,13 +409,6 @@ export function Channels({ model, say }) {
               </div>
             </section>
           )}
-          <section className="box crm-line">
-            <h2>
-              <Plug size={18} /> CRM
-              <span className={'badge ' + (c.crm.on ? '' : 'off')}>{c.crm.on ? 'Configurado' : 'Não configurado'}</span>
-            </h2>
-            <p>Webhook assinado que envia os eventos da reserva a outro sistema. Fica nas variáveis do servidor.</p>
-          </section>
         </>
       )}
     </>

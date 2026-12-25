@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID, createHash, createHmac } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { once } from 'node:events';
 import express from 'express';
 import { createApi } from '../api.js';
@@ -21,8 +21,6 @@ async function setup(t, options = {}) {
   const fake = providers();
   const env = {
     NOSTAY_PUBLIC_URL: 'https://stay.example.test',
-    NOSTAY_CRM_SECRET: 'x'.repeat(32),
-    NOSTAY_CRM_WEBHOOK: 'https://crm.example.test',
     NOSTAY_MFA_KEY: 'ab'.repeat(32),
   };
   const store = createApi(file, null, { clock: () => now, env, send: fake.fetcher, ...options }),
@@ -81,7 +79,7 @@ async function setup(t, options = {}) {
   return { book, admin, guest, other, db, reserve, go, fake, env, run: store.run, base };
 }
 const prefs = { action: 'preferences', email: true, whatsapp: true, phone: '+55 (45) 99999-9999' };
-test('autorização, entrega única por canal, CRM assinado e revogação antes do lembrete', async (t) => {
+test('autorização, entrega única por canal e revogação antes do lembrete', async (t) => {
   const { admin, guest, other, go, fake, env, run, reserve } = await setup(t, { live: true });
   await other(null, 403, 'admin/automation');
   await guest({ ...prefs, phone: '123' }, 400);
@@ -92,7 +90,6 @@ test('autorização, entrega única por canal, CRM assinado e revogação antes 
   // One message for the traveler in each channel, and an e-mail for the host.
   assert.deepEqual(fake.mail.map((m) => m.to[0]), ['2@example.test', '3@example.test']);
   assert.equal(fake.wa.length, 1);
-  assert.equal(fake.crm.length, 1);
   assert.equal((await guest()).inbox[0].kind, 'confirmed');
   assert.deepEqual((await other()).inbox, []);
   await guest({ action: 'seen' });
@@ -107,18 +104,12 @@ test('autorização, entrega única por canal, CRM assinado e revogação antes 
   assert.equal(wa.to, '5545999999999');
   assert.match(wa.template.name, /^vemora_confirmed_[a-f0-9]{8}$/);
   assert.equal(wa.template.components[0].parameters.find((p) => p.parameter_name === 'total').text, 'R$ 431,01');
-  const [crm] = fake.crm;
-  assert.equal(
-    crm.headers['X-Nostay-Signature'],
-    createHmac('sha256', env.NOSTAY_CRM_SECRET).update(crm.body).digest('hex'),
-  );
-  assert.equal(JSON.parse(crm.body).balanceCents, 43101);
   await guest({ action: 'preferences' });
   go(37);
   await run();
   assert.equal(fake.mail.length + fake.wa.length, 3);
-  assert.equal(JSON.parse(fake.crm.at(-1).body).event, 'reminder');
-  assert.equal((await admin()).list.filter((x) => x.state === 'accepted').length, 5);
+  assert.ok((await admin()).list.some((x) => x.kind === 'reminder' && x.channel === 'email' && x.state === 'skipped'));
+  assert.equal((await admin()).list.filter((x) => x.state === 'accepted').length, 3);
 });
 test('quitação suprime lembrete, guia protegido por data e pesquisa única da reserva', async (t) => {
   const { admin, guest, other, book, reserve, go, run, fake } = await setup(t, { live: true });
@@ -150,7 +141,7 @@ test('quitação suprime lembrete, guia protegido por data e pesquisa única da 
   assert.deepEqual((await other()).trips, []);
   go(42);
   await run();
-  assert.ok(fake.mail.length && !JSON.stringify([fake.mail, fake.wa, fake.crm]).includes('Portaria B'));
+  assert.ok(fake.mail.length && !JSON.stringify([fake.mail, fake.wa]).includes('Portaria B'));
   const last = await guest();
   assert.equal(last.trips[0].guide, '');
   assert.ok(last.inbox.some((x) => x.kind === 'survey'));
@@ -172,7 +163,7 @@ test('alteração substitui fila anterior, cancelamento suspende todos os próxi
   await guest({}, 200, 'bookings/' + book + '/cancel');
   go(43);
   await run();
-  assert.equal(fake.mail.length + fake.wa.length + fake.crm.length, 0);
+  assert.equal(fake.mail.length + fake.wa.length, 0);
   assert.deepEqual((await guest()).inbox.map((j) => j.kind).sort(), [
     'cancelled',
     'changed',

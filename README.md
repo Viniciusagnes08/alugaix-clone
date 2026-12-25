@@ -125,10 +125,6 @@ Tudo é feito em **Automações → Canais**, só pelo administrador master (com
 
 Imóveis de exemplo nunca disparam mensagens externas. O aceite do servidor de e-mail não comprova leitura.
 
-### CRM
-
-Defina `NOSTAY_CRM_WEBHOOK` (HTTPS) e `NOSTAY_CRM_SECRET`, um segredo exclusivo de pelo menos 32 caracteres. O destino recebe POST JSON com `eventId`, `event`, `booking`, `listing`, `guest`, `name`, `email`, `arrival`, `departure`, `totalCents`, `balanceCents`, `cancelled` e, quando aplicável, `transaction`. Valide `X-Nostay-Signature` com HMAC-SHA256 sobre o corpo bruto, em hexadecimal, e descarte duplicatas por `eventId`. Esse envio só acontece no modo ativo e não depende das preferências da pessoa.
-
 ### Calendários iCal
 
 Em **Automações → Calendários**, selecione um imóvel. Importe um arquivo iCal 2.0 ou conecte uma URL HTTPS privada. Arquivos precisam ser substituídos manualmente. Links são consultados ao importar e depois a cada 15 minutos com o servidor ligado, independentemente da configuração de mensagens. O outro serviço controla a frequência com que lê o calendário do Vemora Host.

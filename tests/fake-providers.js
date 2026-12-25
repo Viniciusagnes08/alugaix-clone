@@ -3,16 +3,12 @@ export const mailToken = 'token-de-teste-da-hostinger-123',
   waToken = 'token-de-teste-da-meta-1234567890',
   appSecret = 'ab'.repeat(16);
 export function providers() {
-  const out = { mail: [], wa: [], crm: [], templates: [], subscribed: 0, mailStatus: 204, waAnswer: null, boxes: ['contato@vemora.test'], review: 'PENDING' };
+  const out = { mail: [], wa: [], templates: [], subscribed: 0, mailStatus: 204, waAnswer: null, boxes: ['contato@vemora.test'], review: 'PENDING' };
   let n = 0;
   out.fetcher = async (url, init = {}) => {
     const { hostname, pathname } = new URL(url),
       body = init.body && JSON.parse(init.body),
       auth = init.headers.Authorization;
-    if (hostname === 'crm.example.test') {
-      out.crm.push({ url, ...init });
-      return new Response('{}', { status: 200 });
-    }
     if (hostname === 'api.mail.hostinger.com') {
       if (auth !== 'Bearer ' + mailToken) return Response.json({ error: 'unauthorized' }, { status: 401 });
       if (pathname.endsWith('/me')) return Response.json({ data: { orderResourceId: 'OR1', mailboxes: out.boxes.map((address, i) => ({ resourceId: 'AC' + i, address })) } });

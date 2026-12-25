@@ -4,7 +4,6 @@ import {
   Bell,
   Mail,
   MessagesSquare,
-  Plug,
   CalendarSync,
   Clock,
   Activity,
@@ -36,7 +35,7 @@ const states = {
   sending: 'Enviando',
   skipped: 'Ignorada',
 };
-const channels = { email: Mail, whatsapp: MessagesSquare, crm: Plug, inbox: Bell };
+const channels = { email: Mail, whatsapp: MessagesSquare, inbox: Bell };
 const receipts = { sent: 'Enviada', delivered: 'Entregue', read: 'Lida', failed: 'Não entregue' };
 const tabs = ['Mensagens', 'Regras', 'Check-in', 'Pesquisas', 'Calendários', 'Campanhas', 'Canais'];
 function Summary({ items }) {
@@ -233,7 +232,7 @@ function Rules({ model, save }) {
   const [rule, pick] = useState(null),
     [audience, setAudience] = useState('Viajante');
   const {
-    data: { rules, names, channels: status },
+    data: { rules, names },
     setError,
   } = model;
   const close = () => {
@@ -271,7 +270,7 @@ function Rules({ model, save }) {
               <div className="channel-tags">
                 {Object.entries(channels).map(
                   ([k, Icon]) =>
-                    (k === 'inbox' ? r.audience === 'Viajante' && !r.kind.startsWith('notice_') && !r.kind.startsWith('chat_') : !!r[k] && (k !== 'crm' || (status.crm.on && r.audience === 'Viajante' && !r.kind.startsWith('notice_')))) && (
+                    (k === 'inbox' ? r.audience === 'Viajante' && !r.kind.startsWith('notice_') && !r.kind.startsWith('chat_') : !!r[k]) && (
                       <span title={names[k]} key={k}>
                         <Icon size={16} />
                         {names[k]}
@@ -295,7 +294,6 @@ function RuleEditor({ rule, model, save, close }) {
   const [lang, setLang] = useState('pt'),
     [texts, setTexts] = useState(rule.texts),
     [view, setView] = useState('email');
-  const guest = rule.audience === 'Viajante' && !/^(notice|chat)_/.test(rule.kind);
   const text = texts[lang] || texts.pt;
   const shown = texts[lang] ? lang : 'pt';
   return (
@@ -316,7 +314,6 @@ function RuleEditor({ rule, model, save, close }) {
               enabled: f.has('enabled'),
               email: f.has('email'),
               whatsapp: f.has('whatsapp'),
-              crm: guest ? f.has('crm') : !!rule.crm,
             })
           )
             close();
@@ -344,7 +341,7 @@ function RuleEditor({ rule, model, save, close }) {
           </label>
           <b>Por onde sai</b>
           <div className="controls">
-            {(guest ? ['email', 'whatsapp', 'crm'] : ['email', 'whatsapp']).map((k) => (
+            {['email', 'whatsapp'].map((k) => (
               <label className="check" key={k}>
                 <input type="checkbox" name={k} defaultChecked={!!rule[k]} />
                 {names[k]}
