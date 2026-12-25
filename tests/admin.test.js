@@ -152,7 +152,7 @@ test('acesso administrativo, convites, reservas e permissões com persistência'
   assert.equal((await owner('state')).user, null);
   await owner('login', accept, 401);
   assert.ok(!JSON.stringify(await guest('state')).includes('Reservado à equipe'));
-  assert.ok((await admin('admin')).log.some((r) => r.reason === 'solicitação'));
+  assert.ok((await admin('admin')).log.some((r) => r.reason === 'solicitação · Nada foi pago'));
   const reopened = createApi(file);
   reopened.close();
   assert.equal(db.prepare('SELECT count(*) as n FROM users WHERE admin=1').get().n, 1);

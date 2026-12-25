@@ -34,7 +34,7 @@ export function migrateNotices(db) {
 }
 
 export function installNotices(api,db,json){
-  const query=db.prepare(`SELECT n.id,n.status,n.recorded,m.method,m.mode,m.cents,m.part,
+  const query=db.prepare(`SELECT n.id,n.status,n.recorded,m.method,m.mode,CASE WHEN n.status='refunded' AND m.back>0 THEN m.back ELSE m.cents END cents,m.part,
     substr(m.booking,1,8) booking,b.cancelled,json_extract(l.data,'$.name') stay,
     CASE WHEN b.user=? THEN 'guest' WHEN c.owner=? THEN 'host' ELSE 'admin' END role
     FROM payment_notices n JOIN movements m ON m.id=n.movement

@@ -129,3 +129,4 @@
 }
 /* The page itself shows the news of this payment */
 body:has(.co, .co-receipt) .payment-notice { display: none; }
+.co-paid small { display: block; color: var(--muted); font-size: 14px; }

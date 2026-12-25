@@ -52,6 +52,7 @@ test('diárias promocionais, centavos, limpeza única e estadias longas', () => 
     subtotal: 209.89,
     cleaning: 20.21,
     total: 230.1,
+    first: 89.99,
   });
   assert.equal(quote(s, today, addDays(today, 46)).nights, 46);
   assert.equal(quote(s, today, addDays(today, 731)), null);

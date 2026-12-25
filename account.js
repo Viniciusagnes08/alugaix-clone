@@ -176,6 +176,8 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
         'SELECT f.booking,f.score,f.comment,f.created FROM feedback f JOIN bookings b ON b.id=f.booking WHERE b.user=?',
         id,
       ),
+      acceptedTerms: all('SELECT version,context,ref,at FROM terms_accepted WHERE user=? ORDER BY at', id),
+      cancellations: all('SELECT c.booking,c.side,c.rule,c.keep,c.at FROM cancellations c JOIN bookings b ON b.id=c.booking WHERE b.user=?', id),
       messages: all(
         "SELECT booking,kind,channel,state,body,updated FROM outbox WHERE recipient=? AND state IN ('published','accepted','preview') ORDER BY updated",
         id,

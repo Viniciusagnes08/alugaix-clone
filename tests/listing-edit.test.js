@@ -59,7 +59,7 @@ test('edição completa do anúncio preserva o que o dono não controla', async 
     name: 'Casa da Dona', city: 'Lisboa', area: 'Chiado', description: 'Perto do rio e do elétrico',
     guests: 3, beds: 2, rooms: 1, baths: 1, price: 90, cleaning: 10, lat: 38.717, lng: -9.133, features: ['Wi-Fi'],
   };
-  const { id } = await owner('listings', { ...listing, photos: [1, 2, 3, 4, 5].map(picture) }, 201);
+  const { id } = await owner('listings', { ...listing, photos: [1, 2, 3, 4, 5].map(picture), terms: 1 }, 201);
   const mine = async () => (await owner('state')).list.find((s) => s.id === id);
   // Approved by the team, with a special rate already set.
   const start = addDays(todayISO(), 20);
@@ -89,7 +89,7 @@ test('edição completa do anúncio preserva o que o dono não controla', async 
   assert.equal((await fetch(base + after.photos[1])).status, 200);
 
   // The capacity cannot fall below a confirmed booking.
-  await other('bookings', { stayId: id, start, end: addDays(start, 1), guests: 3, total: 160 }, 201);
+  await other('bookings', { stayId: id, start, end: addDays(start, 1), guests: 3, total: 160, terms: 1 }, 201);
   await owner(route, { ...listing, guests: 2, photos: after.photos }, 409);
 
   // A new address goes back to the team.

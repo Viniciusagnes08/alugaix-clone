@@ -76,6 +76,7 @@ test('contas, imóvel, fotos, disputa por datas e persistência', async (t) => {
     lat: -24.723,
     lng: -53.742,
     features: ['Wi-Fi'],
+    terms: initial.terms,
   };
   await owner('listings', { ...listing, photos: ['data:image/jpeg;base64,AA=='] }, 400);
   const photos = [1, 2, 3, 4, 5].map(
@@ -102,7 +103,7 @@ test('contas, imóvel, fotos, disputa por datas e persistência', async (t) => {
   assert.equal((await fetch(base + saved.image)).headers.get('content-type'), 'image/webp');
   const start = addDays(todayISO(), 45),
     end = addDays(start, 3);
-  const payload = { stayId: id, start, end, guests: 2, total: 280.75 };
+  const payload = { stayId: id, start, end, guests: 2, total: 280.75, terms: initial.terms };
   const calendar = 'listings/' + id + '/calendar';
   await a(calendar, { mode: 'block', start, end }, 404);
   await owner(calendar, { mode: 'block', start, end }, 200);

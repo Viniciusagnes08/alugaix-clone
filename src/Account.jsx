@@ -9,7 +9,7 @@ import { money } from './data';
 import { Compass, House, MapPin, ArrowLeft, ArrowRight } from 'lucide-react';
 export const loginFor = (path) => '/entrar?voltar=' + encodeURIComponent(path);
 export function Login({ navigate, path }) {
-  const { user, refresh } = useSite();
+  const { user, refresh, terms } = useSite();
   const [invited, setInvited] = useState(() => new URLSearchParams(path.split('?')[1]).has('convite'));
   const [recovery, setRecovery] = useState(() => {
     const hash = new URLSearchParams(window.location.hash.slice(1));
@@ -51,7 +51,7 @@ export function Login({ navigate, path }) {
     setError('');
     const form = Object.fromEntries(new FormData(e.currentTarget));
     try {
-      await request(invited ? 'accept' : join ? 'register' : 'login', mfa ? { ...mfa, ...form } : form);
+      await request(invited ? 'accept' : join ? 'register' : 'login', mfa ? { ...mfa, ...form } : join ? { ...form, terms } : form);
       setMfa(null);
       await finish();
     } catch (e) {
@@ -134,7 +134,7 @@ export function Login({ navigate, path }) {
         </form>
       ) : (
         <>
-          {!invited && <GoogleLogin done={finish} />}
+          {!invited && <GoogleLogin done={finish} terms={terms} />}
           <form className="stack-form" onSubmit={submit}>
             {invited && (
               <label>
@@ -189,7 +189,10 @@ export function Login({ navigate, path }) {
               </button>
             )}
           </div>
-          {join && <p className="fine-print">Ao criar a conta, você concorda com o uso dos dados descrito em <a href="/privacidade">Privacidade</a>.</p>}
+          <p className="fine-print">
+            Ao criar uma conta, você aceita os <a href="/termos">Termos de uso</a> e o uso dos dados descrito em{' '}
+            <a href="/privacidade">Privacidade e dados</a>.
+          </p>
         </>
       )}
     </AuthShell>

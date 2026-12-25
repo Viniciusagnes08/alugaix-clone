@@ -5,6 +5,8 @@ import { Modal, request } from './Store';
 import { useFinance, cash } from './Payments';
 import { todayISO } from './rules';
 import { br } from './reports';
+import { hourText, houseOf } from './policies';
+import { arrival, leaving } from './HouseRules';
 import './today.css';
 
 const stages = { waiting: 'Pendente', working: 'Em andamento', ready: 'Pronto' };
@@ -13,6 +15,7 @@ const time = (stamp) => new Date(stamp).toLocaleTimeString('pt-BR', {
 });
 const localDay = (stamp) => todayISO(new Date(stamp));
 const shortDate = (day) => br(day).slice(0, 5);
+const at = (b, key) => hourText(houseOf(b.house)[key]);
 
 function Cleaning({ task, stay, next, close }) {
   const { refresh, setNotice } = useAdmin();
@@ -37,7 +40,7 @@ function Cleaning({ task, stay, next, close }) {
     <Modal title="Limpeza do imóvel" kind="ops editbox" close={() => !busy && close()}>
       <form onSubmit={save}>
         <h2>{stay.name}</h2>
-        <p>{next ? 'Próxima entrada em ' + br(next.start) + ' às 15h' : 'Sem próxima entrada agendada'}</p>
+        <p>{next ? 'Próxima entrada em ' + br(next.start) + ' às ' + at(next, 'checkin') : 'Sem próxima entrada agendada'}</p>
         <label>Responsável
           <input name="assignee" required maxLength={80} defaultValue={task.assignee} placeholder="Nome da pessoa ou equipe" />
         </label>
@@ -84,7 +87,7 @@ function agenda(selected, data, accounts, today) {
         alerts.push({ b, task, label: late ? 'Limpeza atrasada' : turnover ? 'Limpeza antes da entrada' : 'Limpeza sem responsável' });
     }
     for (const b of departures) {
-      if (!b.departure && (b.end < today || (b.end === today && time(Date.now()) >= '10:00'))) alerts.push({ b, label: 'Saída atrasada' });
+      if (!b.departure && (b.end < today || (b.end === today && time(Date.now()) >= houseOf(b.house).checkout))) alerts.push({ b, label: 'Saída atrasada' });
       else if (!b.departure && arrivals.some((a) => a.start >= b.end))
         alerts.push({ b, label: 'Saída pendente · nova entrada hoje' });
     }
@@ -137,7 +140,7 @@ export default function Today() {
           {filter && <button onClick={() => setFilter('')}>Ver tudo</button>}
         </header>
         <div className="today-grid today-head">
-          <span>Imóvel</span><span>Saída · 10h</span><span>Limpeza</span><span>Entrada · 15h</span>
+          <span>Imóvel</span><span>Saída</span><span>Limpeza</span><span>Entrada</span>
         </div>
         {!visible.length && <p className="today-empty">Nenhuma atividade para esta seleção.</p>}
         {visible.map((row) => {
@@ -149,11 +152,11 @@ export default function Today() {
                 <img src={stay.image} alt="" />
                 <div><b>{stay.name}</b><small>{stay.area} · {stay.city}</small></div>
               </div>
-              <div data-label="Saída · 10h">
+              <div data-label="Saída">
                 {departures.map((b) => (
                   <button key={b.id} onClick={() => detail(b)}>
                     <b>{users[b.user].name}</b>
-                    <small>{b.departure ? 'Saiu às ' + time(b.departure) : b.arrival ? 'Registrar saída ›' : 'Sem check-in ›'}</small>
+                    <small>{b.departure ? 'Saiu às ' + time(b.departure) : b.arrival ? 'Até as ' + at(b, 'checkout') + ' · Registrar ›' : 'Sem check-in ›'}</small>
                   </button>
                 ))}
                 {!departures.length && '—'}
@@ -173,23 +176,23 @@ export default function Today() {
                 })}
                 {!jobs.length && (departures.some((b) => !b.departure) ? <small>Aguarda saída</small> : '—')}
               </div>
-              <div data-label="Entrada · 15h">
+              <div data-label="Entrada">
                 {arrivals.map((b) => {
                   const bill = bills.get(b.id);
                   return (
                     <React.Fragment key={b.id}>
                       <button onClick={() => detail(b)}>
                         <b>{users[b.user].name}</b>
-                        <small>{b.arrival ? 'Entrou às ' + time(b.arrival) : 'Registrar entrada ›'}</small>
+                        <small>{b.arrival ? 'Entrou às ' + time(b.arrival) : 'A partir das ' + at(b, 'checkin') + ' · Registrar ›'}</small>
                         {bill && <small>{bill.due ? 'Saldo ' + cash(bill.due) : bill.status}</small>}
                       </button>
                       <button className="today-guide" onClick={() => setGuide({ stay, instructions })}>
-                        {instructions ? 'Ver orientações' : 'Guia padrão'}
+                        {instructions ? 'Ver orientações' : 'Sem guia próprio'}
                       </button>
                     </React.Fragment>
                   );
                 })}
-                {!arrivals.length && (next ? <small><CalendarDays size={14} /> Próxima em {shortDate(next.start)} às 15h</small> : '—')}
+                {!arrivals.length && (next ? <small><CalendarDays size={14} /> Próxima em {shortDate(next.start)} às {at(next, 'checkin')}</small> : '—')}
               </div>
               {!!alerts.length && <div className="today-alerts">
                 {alerts.map(({ b, task, label }) => (
@@ -204,7 +207,8 @@ export default function Today() {
       </div>
       {edit && <Cleaning {...edit} close={() => setEdit(null)} />}
       {guide && <Modal title={guide.stay.name} kind="ops editbox" close={() => setGuide(null)}>
-        <p className="guide-copy">{guide.instructions?.body || 'Entrada a partir das 15h. Confira o imóvel e os horários antes de viajar. Saída até as 10h.'}</p>
+        <p><b>{arrival(houseOf(guide.stay.house))} · {leaving(houseOf(guide.stay.house))}</b></p>
+        <p className="guide-copy">{guide.instructions?.body || 'Sem orientações próprias. O hóspede vê os horários e as regras da casa. Escreva o guia em Automações, na aba Check-in.'}</p>
       </Modal>}
     </section>
   );

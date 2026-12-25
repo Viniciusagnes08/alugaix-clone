@@ -82,6 +82,7 @@ export function installAdmin({
   integer,
   amount,
   inbox,
+  ending,
 }) {
   const person = (id) =>
     Number.isSafeInteger(id) &&
@@ -115,7 +116,8 @@ export function installAdmin({
   api.get('/admin', (req, res) => {
     const u = req.account;
     const can = (...keys) => keys.some(key => allowed(u, key));
-    if (req.query.module !== undefined && !allowed(u, req.query.module)) fail('Módulo sem acesso.', 403);
+    const page = req.query.module;
+    if (page !== undefined && !(page === 'contatos' ? can('usuarios', 'hospedes', 'proprietarios') : allowed(u, page))) fail('Módulo sem acesso.', 403);
     const people = db
       .prepare('SELECT id,name,email,phone,notes,disabled,admin,host,pending,master,grants,profileId FROM users ORDER BY name')
       .all().map(accountAccess);
@@ -123,7 +125,10 @@ export function installAdmin({
       .prepare('SELECT * FROM listings ORDER BY id')
       .all()
       .map((r) => ({ ...asStay(r), owner: r.owner, paused: r.paused }));
-    const bookings = db.prepare('SELECT * FROM bookings ORDER BY start DESC,rowid DESC').all();
+    const bookings = db
+      .prepare('SELECT b.*,q.policy,q.house,q.zone FROM bookings b LEFT JOIN booking_rules q ON q.booking=b.id ORDER BY b.start DESC,b.rowid DESC')
+      .all()
+      .map((r) => (r.house ? { ...r, house: JSON.parse(r.house) } : r));
     bookings.push(...externalRanges(db, bookings));
     const log = db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 300').all();
     const cleaning = db.prepare('SELECT * FROM cleaning').all();
@@ -161,6 +166,11 @@ export function installAdmin({
       guides:can('hoje') ? guides : [], conflicts:can('hoje','reservas','ocupacao') ? conflicts : [],
       contacts: inbox && can('usuarios','hospedes','proprietarios') ? inbox.list() : [] });
   });
+  api.get('/admin/bookings/:id/cancellation', (req, res) => {
+    if (!allowed(req.account, 'reservas')) fail('Módulo sem acesso.', 403);
+    const look = ending.outcome(req.params.id);
+    res.json({ ...look, byRule: look.refund, refund: look.paid });
+  });
   api.get('/host/bookings', (req,res) => {
     const rows = db.prepare(`SELECT b.id,b.stayId,b.start,b.end,b.guests,b.total,b.cancelled,b.arrival,b.departure,
       u.name AS guest, EXISTS(SELECT 1 FROM movements m WHERE m.booking=b.id AND m.state NOT IN ('void','refunded')) AS hasPayment
@@ -187,9 +197,7 @@ export function installAdmin({
           if (typeof id !== 'string' || !db.prepare(`SELECT 1 FROM bookings b JOIN listings l ON b.stayId=l.id
             JOIN contracts c ON c.booking=b.id WHERE b.id=? AND l.owner=? AND c.owner=l.owner`).get(id,actor))
             fail('Reserva não encontrada.',404);
-          if (mode==='cancel' && db.prepare("SELECT 1 FROM movements WHERE booking=? AND state NOT IN ('void','refunded')").get(id))
-            fail('Há movimentação financeira. Solicite a revisão da equipe antes de cancelar.',409);
-          payload = {id,mode,reason:req.body.reason};
+          payload = {id,mode,reason:req.body.reason,side:'host'};
         }
         apply(payload,actor,(action,target,reason)=>record(db,actor,action,target,reason));
       });
@@ -215,6 +223,7 @@ export function installAdmin({
         const rights = { contact:['usuarios','hospedes','proprietarios'], profiles:['usuarios'], listings:['imoveis'], cleaning:['hoje'], bookings:['reservas'],
           invite:['usuarios',req.body.host ? 'proprietarios' : 'hospedes'], people:['usuarios','hospedes','proprietarios'] };
         if (route === 'bookings' && ['arrival','departure'].includes(req.body.mode)) rights.bookings.push('hoje');
+        if (route === 'bookings' && req.body.mode === 'settle') rights.bookings.push('financeiro');
         if (!rights[route].some(permit)) fail('Módulo sem acesso.',403);
         if (!access.master && (route === 'people' || route === 'invite')) {
           const target = person(req.body.id);
@@ -416,6 +425,11 @@ export function installAdmin({
       typeof b.id === 'string' &&
       db.prepare('SELECT * FROM bookings WHERE id=? AND user IS NOT NULL').get(b.id);
     const target = r ? 'Reserva ' + r.id.slice(0, 8) + ' · Imóvel #' + r.stayId : '';
+    if (b.mode === 'settle') {
+      const reason = clean(b.reason, 300);
+      if (reason.length < 3) fail('Informe o motivo da mudança.');
+      return ending.settle(b.id, actor, { reason, refund: b.refund });
+    }
     if (b.mode !== 'create' && (!r || r.cancelled || r.departure))
       fail('Reserva inexistente ou encerrada.', 409);
     if (b.mode === 'arrival') {
@@ -432,10 +446,11 @@ export function installAdmin({
     }
     if (r && (r.arrival || r.start < today)) fail('A estadia já começou.', 409);
     if (b.mode === 'cancel') {
-      const reason = clean(b.reason, 300);
+      const reason = clean(b.reason, 300),
+        side = b.side === 'host' ? 'host' : 'team';
       if (reason.length < 3) fail('Informe o motivo do cancelamento.');
-      db.prepare('UPDATE bookings SET cancelled=1 WHERE id=?').run(r.id);
-      return log('Reserva cancelada', target, reason);
+      const money = ending.cancel(r.id, side, actor, { reason, refund: b.refund });
+      return log(side === 'host' ? 'Reserva cancelada pelo anfitrião' : 'Reserva cancelada', target, reason + ' · ' + money);
     }
     if (!['create', 'edit'].includes(b.mode) || (b.mode === 'create' && b.id)) fail('Ação inválida.');
     if (
@@ -465,7 +480,8 @@ export function installAdmin({
       !available(stayId, start, end, periods)
     )
       fail('Há noites indisponíveis neste período.', 409);
-    if (quote(stay, start, end).total !== total) fail('O preço mudou. Atualize o painel.', 409);
+    const price = quote(stay, start, end);
+    if (price.total !== total) fail('O preço mudou. Atualize o painel.', 409);
     const id = r?.id || randomUUID();
     if (r)
       db.prepare('UPDATE bookings SET stayId=?,user=?,start=?,end=?,guests=?,total=? WHERE id=?').run(
@@ -481,6 +497,7 @@ export function installAdmin({
       db.prepare(
         'INSERT INTO bookings(stayId,user,start,end,guests,total,id) VALUES(?,?,?,?,?,?,?)',
       ).run(stayId, user, start, end, guests, total, id);
+    ending.keepPrice(id, price);
     log(
       r ? 'Reserva alterada' : 'Reserva criada',
       'Reserva ' + id.slice(0, 8) + ' · ' + stay.name,

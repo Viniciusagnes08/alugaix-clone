@@ -22,6 +22,7 @@ import { cash, useFinance } from './Payments';
 import { nightsBetween } from './booking';
 import { br } from './reports';
 import { todayISO } from './rules';
+import { arrival, policyNames } from './HouseRules';
 import './checkout.css';
 
 const moment = (stamp) =>
@@ -235,14 +236,18 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
           )}
           {closed && (
             <p className="co-lead">
-              {a.received > 0
-                ? 'A equipe vai conferir a devolução do valor pago e falar com você.'
-                : 'Não faça nenhum pagamento para esta reserva.'}
+              {a.back?.due
+                ? `Vamos devolver ${cash(a.back.due)}. Avisamos você quando a devolução for concluída.`
+                : a.back?.done
+                  ? `Devolvemos ${cash(a.back.done)}.`
+                  : a.received > 0
+                    ? 'A equipe vai conferir os valores e falar com você.'
+                    : 'Não faça nenhum pagamento para esta reserva.'}
             </p>
           )}
           {done && (
             <p className="co-lead">
-              A entrada é às 15h do dia {br(trip.start)}.
+              {arrival(trip.house)}, no dia {br(trip.start)}.
             </p>
           )}
 
@@ -432,6 +437,7 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
                   <CircleCheck size={20} aria-hidden="true" />
                   <span>
                     <b>{cash(m.cents)}</b> recebido em {br(m.settled || todayISO(new Date(m.created)))}
+                    {m.back > 0 && <small>{cash(m.back)} devolvidos</small>}
                   </span>
                   <button onClick={() => navigate('/recibo/' + m.id)}>
                     <ReceiptText size={16} aria-hidden="true" /> Ver recibo
@@ -464,18 +470,36 @@ function Desk({ a, trip, stay, ways, instant, load, navigate, fresh }) {
               <dt>Estadia</dt>
               <dd>{nights === 1 ? '1 noite' : `${nights} noites`}</dd>
             </div>
+            {trip.policy && !closed && (
+              <div>
+                <dt>Cancelamento</dt>
+                <dd>{policyNames[trip.policy]}</dd>
+              </div>
+            )}
             <div className="line">
               <dt>Total</dt>
               <dd>
                 {cash(a.total)} <Approx value={a.total / 100} />
               </dd>
             </div>
+            {a.back?.done > 0 && a.received <= 0 && (
+              <div>
+                <dt>Devolvido</dt>
+                <dd>{cash(a.back.done)}</dd>
+              </div>
+            )}
             {a.received > 0 && (
               <>
                 <div>
-                  <dt>Já pago</dt>
-                  <dd>{cash(a.received)}</dd>
+                  <dt>{a.cancelled ? 'Pagamentos feitos' : 'Já pago'}</dt>
+                  <dd>{cash(a.received + (a.back?.done || 0))}</dd>
                 </div>
+                {a.back?.done > 0 && (
+                  <div>
+                    <dt>Devolvido</dt>
+                    <dd>{cash(a.back.done)}</dd>
+                  </div>
+                )}
                 {a.due > 0 && (
                   <div>
                     <dt>Falta pagar</dt>
@@ -555,6 +579,11 @@ export function Receipt({ path, navigate }) {
           <Banknote size={26} strokeWidth={1.6} aria-hidden="true" /> {cash(m.cents)}
         </strong>
         {m.state === 'refunded' && <p className="co-error">Este valor foi devolvido.</p>}
+        {m.state === 'paid' && m.back > 0 && (
+          <p className="co-error">
+            Deste valor, {cash(m.back)} foram devolvidos em {br(m.returned)}.
+          </p>
+        )}
         <dl>
           {rows.map(([k, v]) => (
             <div key={k}>

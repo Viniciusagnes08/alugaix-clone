@@ -92,14 +92,23 @@ Os valores contratados são atribuídos integralmente à data prevista de entrad
 
 Valores são calculados em centavos. Antes de receber dinheiro real, confirme com seu contador como emitir notas e tratar a intermediação de pagamentos e repasses.
 
+## Cancelamento, regras da casa e termos
+
+- **Política por imóvel** (`src/policies.js`): flexível, moderada ou rígida. O mesmo cálculo roda no site e no servidor. A reserva guarda a política, as regras e o preço da hora em que foi feita (`booking_rules`), então mudar o anúncio não muda reservas antigas.
+- **Quem cancela** (`cancellations.js`): o viajante vê o valor antes e segue a política; o anfitrião devolve tudo; a equipe escolhe quanto volta. A taxa de limpeza sempre volta antes da entrada.
+- **Arrependimento**: por padrão, 7 dias depois da reserva e antes da entrada, com devolução total. O master muda em **Termos e empresa**.
+- **Devoluções**: aparecem em **Financeiro → Cobranças** com o pagamento de origem e o valor de cada uma. O sistema não movimenta dinheiro: a equipe devolve pelo banco e registra. O que fica com a reserva paga a comissão e entra no repasse do anfitrião.
+- **Regras da casa**: horários de entrada, saída e silêncio, pets, crianças, fumo, festas e um texto livre. Os horários entram nas mensagens automáticas e na operação do dia.
+- **Termos de uso** (`/termos`, `terms-text.js`, `site-rules.js`): texto padrão em três idiomas, editável pelo master em **Admin → Termos e empresa**. Cada mudança cria uma versão. O aceite fica registrado com versão, data e contexto ao criar a conta, reservar e anunciar. O texto é um ponto de partida e precisa da revisão de um advogado.
+
 ## Automações e integrações
 
 No [painel de Automações](http://localhost:4173/admin?aba=automacoes), use **Regras** para escolher canais, editar os modelos e ajustar a antecedência dos lembretes de 0 a 30 dias. Confira o texto em **Mensagens → Detalhes**. Regras pausadas ignoram os avisos que vencem durante a pausa. O painel exibe até 1.500 registros e permite filtrar e exportar em CSV.
 
-- **Reserva e financeiro** geram avisos de confirmação, alteração, cancelamento, pagamento liquidado e estorno. Ao mudar a reserva, os lembretes antigos perdem a validade. A atualização do sistema preserva os dados e não repete confirmações ou pagamentos históricos.
+- **Reserva e financeiro** geram avisos de confirmação, alteração, cancelamento, pagamento liquidado e devolução. Ao mudar a reserva, os lembretes antigos perdem a validade. A atualização do sistema preserva os dados e não repete confirmações ou pagamentos históricos.
 - **Lembretes** usam o horário de Brasília. O padrão para saldo pendente é três dias antes da entrada às 9h. A situação da reserva e o saldo são conferidos novamente antes do envio. O aviso de chegada sai na véspera às 10h e o de saída na véspera às 17h. Se escolher o dia da saída, o lembrete sai às 8h.
-- **Check-in** permite salvar orientações por imóvel. O guia fica disponível para o titular em [Minhas viagens](http://localhost:4173/viagens) das 10h da véspera até o check-out registrado ou as 10h da data de saída. Mantenha senhas permanentes fora dos textos. O conteúdo do guia não é enviado aos provedores.
-- **Pesquisas** recebe nota de 1 a 5 e comentário privado, com uma resposta por estadia. O convite sai na baixa da saída ou ao meio-dia da data final se a pessoa ainda não respondeu. Filtre as pendências, marque as análises concluídas e exporte o CSV.
+- **Check-in** permite salvar orientações por imóvel. O guia fica disponível para o titular em [Minhas viagens](http://localhost:4173/viagens) das 10h da véspera até o check-out registrado ou o horário de saída do imóvel. Mantenha senhas permanentes fora dos textos. O conteúdo do guia não é enviado aos provedores.
+- **Pesquisas** recebe nota de 1 a 5 e comentário privado, com uma resposta por estadia. O convite sai na baixa da saída ou duas horas depois do horário de saída se a pessoa ainda não respondeu. Filtre as pendências, marque as análises concluídas e exporte o CSV.
 - **Mensagens e Preferências** ficam em Minhas viagens. O hóspede recebe avisos internos e pode autorizar ou revogar e-mail e WhatsApp separadamente. Informe o telefone com código do país. Ative os canais antes de reservar para receber a confirmação externa.
 
 ### Canais de e-mail e WhatsApp

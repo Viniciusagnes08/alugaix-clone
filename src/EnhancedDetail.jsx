@@ -7,7 +7,8 @@ import { Approx, CurrencyNote } from './Currency';
 import { amenities, quote, available, todayISO, addDays } from './rules';
 import { readFilters, formatDate, searchURL, saveRequest, readRequests } from './booking';
 import { ArrowLeft, Share2, Check, CalendarDays, UsersRound, Star, MessageCircle } from 'lucide-react';
-import { Gallery, SectionNav, Facts, Highlights, Amenities, Location, GoodToKnow, Assurances } from './DetailParts';
+import { Gallery, SectionNav, Facts, Highlights, Amenities, Location, Assurances } from './DetailParts';
+import { GoodToKnow, policyNames, policyOf } from './HouseRules';
 function Total({ price, stay }) {
   if (!price) return null;
   return (
@@ -38,7 +39,7 @@ function Total({ price, stay }) {
   );
 }
 export default function Detail({ id, path, navigate, Card }) {
-  const { user, list, ranges, mine, refresh } = useSite();
+  const { user, list, ranges, mine, refresh, rules, terms } = useSite();
   const stay = list.find((s) => s.id === Number(id));
   const initial = readFilters(path);
   const [start, setStart] = useState(initial.start),
@@ -101,7 +102,7 @@ export default function Detail({ id, path, navigate, Card }) {
     if (!user) return navigate(loginFor(href + '&revisar=1'));
     setBusy(true);
     try {
-      const row = await request('bookings', { stayId: stay.id, start, end, guests, total: price.total });
+      const row = await request('bookings', { stayId: stay.id, start, end, guests, total: price.total, terms });
       await refresh();
       navigate('/pagar/' + row.id + '?nova=1');
     } catch (e) {
@@ -267,7 +268,7 @@ export default function Detail({ id, path, navigate, Card }) {
           </section>
           <section id="saber">
             <h2>Antes de reservar</h2>
-            <GoodToKnow />
+            <GoodToKnow stay={stay} start={price ? start : ''} today={todayISO()} withdrawal={rules.withdrawal} />
           </section>
         </article>
         <aside ref={book} className="booking" id="estadia">
@@ -302,7 +303,7 @@ export default function Detail({ id, path, navigate, Card }) {
             {cta}
           </button>
           {error && panel !== 'review' && <p role="alert">{error}</p>}
-          {!stay.paused && <Assurances />}
+          {!stay.paused && <Assurances stay={stay} />}
           {stay.demo && <small>Anúncio de exemplo. A reserva só vale neste sistema.</small>}
         </aside>
       </div>
@@ -399,8 +400,14 @@ export default function Detail({ id, path, navigate, Card }) {
           <Total stay={stay} price={price} />
           <p>
             {stay.demo ? 'Imóvel fictício. A confirmação bloqueia as datas apenas neste sistema. ' : ''}A
-            confirmação não debita nenhum valor. O pagamento fica para a próxima etapa. Você pode cancelar em Minhas viagens até
-            o dia da entrada.
+            confirmação não debita nenhum valor. O pagamento fica para a próxima etapa.
+          </p>
+          <p className="agree">
+            Ao confirmar, você aceita os{' '}
+            <a href="/termos" target="_blank">
+              Termos de uso
+            </a>
+            , as regras da casa e a política de cancelamento {policyNames[policyOf(stay)]}.
           </p>
           {(error || !valid) && (
             <p role="alert">{error || 'Essas datas ficaram indisponíveis. Edite o período.'}</p>

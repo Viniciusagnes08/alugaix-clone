@@ -6,11 +6,12 @@ import './payment-notices.css';
 
 function title(item){
   const method=methods[item.method]||'Pagamento';
-  if(item.cancelled)return 'Reserva cancelada · conferir pagamento';
+  if(item.status==='refunded')return 'Devolução registrada';
+  if(item.cancelled)return item.role==='admin'?'Reserva cancelada · conferir pagamento':'Reserva cancelada';
   if(item.status==='reported')return 'Pagamento informado · confira o extrato';
   if(item.status==='confirmed')return method+' aprovado · a liquidar';
   if(item.status==='paid')return method+(item.mode==='manual'?' · recebimento registrado':' · pagamento recebido');
-  return {void:'Cobrança cancelada',refunded:'Pagamento estornado',refunding:'Estorno em andamento',review:'Pagamento em revisão'}[item.status];
+  return {void:'Cobrança cancelada',refunding:'Devolução em andamento',review:'Pagamento em revisão'}[item.status];
 }
 
 export default function PaymentNotices({user,request}){
@@ -44,7 +45,7 @@ export default function PaymentNotices({user,request}){
     };
   },[]);
   if(!items.length)return null;
-  const item=items[0],success=!item.cancelled&&item.status==='paid';
+  const item=items[0],success=item.status==='refunded'||(!item.cancelled&&item.status==='paid');
   const url=item.role==='admin'?'/admin?aba=financeiro':item.role==='host'?'/anfitriao?aba=ganhos':'/viajante?aba=pagamentos';
   return <aside className="payment-notice" data-success={success} role="status" aria-live="polite">
     {success?<CircleCheck size={23}/>:<Clock3 size={23}/>}

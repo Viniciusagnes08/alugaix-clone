@@ -2,9 +2,10 @@ import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { installDelivery, planDelivery, noticeOf, isNotice } from './payment-delivery.js';
 import { accountAccess, allowed, record } from './admin.js';
-import { summarize } from './src/billing.js';
-import { todayISO, addDays } from './src/rules.js';
-import { catalog, audiences, fieldsFor, fill, formats, languages, openLabel, samples, textFor } from './message-texts.js';
+import { sentBack, summarize } from './src/billing.js';
+import { addDays, homeZone, todayISO, zoned } from './src/rules.js';
+import { hourText, houseOf } from './src/policies.js';
+import { catalog, audiences, fieldsFor, fill, formats, formerTexts, languages, openLabel, samples, textFor } from './message-texts.js';
 import { calendars } from './calendar-sync.js';
 
 export function migrateAutomation(db) {
@@ -40,6 +41,14 @@ export function migrateAutomation(db) {
   installDelivery(db);
   const add = db.prepare('INSERT OR IGNORE INTO routines(kind,body,days) VALUES(?,?,?)');
   for (const [kind, { body, days }] of Object.entries(catalog)) add.run(kind, body, days);
+  for (const [kind, texts] of Object.entries(formerTexts))
+    for (const old of texts) db.prepare('UPDATE routines SET body=? WHERE kind=? AND body=?').run(catalog[kind].body, kind, old);
+  // A partial refund keeps the payment as received, so it needs its own notice.
+  if (db.prepare('PRAGMA table_info(movements)').all().some((c) => c.name === 'back'))
+    db.exec(`CREATE TRIGGER IF NOT EXISTS partial_refund_notice AFTER UPDATE OF back ON movements WHEN NEW.kind='charge' AND NEW.state='paid' AND NEW.back>OLD.back BEGIN
+      INSERT OR IGNORE INTO movement_notices SELECT NEW.id,'refund',NEW.booking,user,NEW.updated FROM bookings WHERE id=NEW.booking;
+      DELETE FROM payment_notices WHERE movement=NEW.id AND NEW.mode<>'demo';
+      INSERT INTO payment_notices(movement,status) SELECT NEW.id,'refunded' WHERE NEW.mode<>'demo'; END;`);
 }
 // Notices that do not belong to a booking: chat, listings, contact form and campaigns.
 export function migrateDirect(db) {
@@ -58,23 +67,25 @@ export function migrateDirect(db) {
   CREATE TRIGGER IF NOT EXISTS contact_arrived AFTER INSERT ON contact_messages BEGIN
    INSERT INTO message_events(kind,ref) VALUES('contact_new',NEW.id); END;`);
 }
-const localTime = (date, hour) =>
-  Date.parse(date + 'T' + String(hour).padStart(2, '0') + ':00:00-03:00');
-const afterStay = (r, now) => !!r.departure || now >= localTime(r.end, 10);
+// Each stay runs on the clock of its own place, with the times agreed at booking.
+const stayClock = (r, date, time) => zoned(date, time, r.zone || homeZone);
+const houseRules = (r) => houseOf(JSON.parse(r.house || '{}'));
+const afterStay = (r, now) => !!r.departure || now >= stayClock(r, r.end, houseRules(r).checkout);
 const ended = (r, now) => !r.cancelled && afterStay(r, now);
 const names = { inbox: 'Minhas viagens', email: 'E-mail', whatsapp: 'WhatsApp' };
 const external = ['email', 'whatsapp'];
 const hour = 3600000;
-const loaded = `SELECT b.*,j.rev,j.kind AS event,j.changed,l.data,u.name,c.owner
- FROM bookings b JOIN journeys j ON j.booking=b.id JOIN listings l ON l.id=b.stayId JOIN users u ON u.id=b.user LEFT JOIN contracts c ON c.booking=b.id`;
+const loaded = `SELECT b.*,j.rev,j.kind AS event,j.changed,l.data,u.name,c.owner,t.house,t.zone,k.keep AS kept
+ FROM bookings b JOIN journeys j ON j.booking=b.id JOIN listings l ON l.id=b.stayId JOIN users u ON u.id=b.user LEFT JOIN contracts c ON c.booking=b.id
+ LEFT JOIN booking_rules t ON t.booking=b.id LEFT JOIN cancellations k ON k.booking=b.id`;
 // Without a saved choice, booking e-mails go out and WhatsApp does not: Meta asks for an opt-in.
 const reader = `SELECT u.id,u.name,u.email,u.lang,u.admin,u.disabled,u.pending,coalesce(o.phone,'') AS phone,coalesce(o.email,1) AS wants_email,coalesce(o.whatsapp,0) AS wants_whatsapp,
  coalesce(o.offers_email,0) AS offers_email,coalesce(o.offers_whatsapp,0) AS offers_whatsapp,EXISTS(SELECT 1 FROM verified_emails v WHERE v.user=u.id AND v.email=u.email) AS verified
  FROM users u LEFT JOIN guest_options o ON o.user=u.id WHERE u.id=?`;
 const labels = {
-  pt: { imovel: 'Imóvel', entrada: 'Entrada', saida: 'Saída', total: 'Total', saldo: 'Saldo em aberto', valor: 'Valor', metodo: 'Forma', codigo: 'Reserva', nome: 'Hóspede' },
-  en: { imovel: 'Place', entrada: 'Check-in', saida: 'Check-out', total: 'Total', saldo: 'Open balance', valor: 'Amount', metodo: 'Method', codigo: 'Booking', nome: 'Guest' },
-  es: { imovel: 'Alojamiento', entrada: 'Entrada', saida: 'Salida', total: 'Total', saldo: 'Saldo pendiente', valor: 'Valor', metodo: 'Forma', codigo: 'Reserva', nome: 'Huésped' },
+  pt: { imovel: 'Imóvel', entrada: 'Entrada', saida: 'Saída', total: 'Total', saldo: 'Saldo em aberto', valor: 'Valor', metodo: 'Forma', codigo: 'Reserva', nome: 'Hóspede', devolucao: 'A devolver' },
+  en: { imovel: 'Place', entrada: 'Check-in', saida: 'Check-out', total: 'Total', saldo: 'Open balance', valor: 'Amount', metodo: 'Method', codigo: 'Booking', nome: 'Guest', devolucao: 'Refund' },
+  es: { imovel: 'Alojamiento', entrada: 'Entrada', saida: 'Salida', total: 'Total', saldo: 'Saldo pendiente', valor: 'Valor', metodo: 'Forma', codigo: 'Reserva', nome: 'Huésped', devolucao: 'A devolver' },
 };
 const methods = {
   pt: { PIX: 'Pix', BANK: 'Transferência', CREDIT_CARD: 'Cartão', CASH: 'Dinheiro' },
@@ -85,7 +96,9 @@ const factsFor = (kind) =>
   isNotice(kind) || ['payment', 'refund'].includes(kind) ? ['codigo', 'imovel', 'metodo', 'valor']
     : kind === 'reminder' ? ['imovel', 'entrada', 'saida', 'saldo']
     : /^host_/.test(kind) ? ['imovel', 'nome', 'entrada', 'saida', 'total']
-    : ['confirmed', 'changed', 'cancelled'].includes(kind) ? ['imovel', 'entrada', 'saida', 'total', 'codigo']
+    : kind === 'cancelled' ? ['imovel', 'entrada', 'saida', 'total', 'devolucao', 'codigo']
+    : kind === 'refund_due' ? ['codigo', 'imovel', 'nome', 'valor']
+    : ['confirmed', 'changed'].includes(kind) ? ['imovel', 'entrada', 'saida', 'total', 'codigo']
     : kind === 'checkin' ? ['imovel', 'entrada', 'saida'] : [];
 export function automation({ db, transaction, api, fail, env = process.env, clock = Date.now, fetchCalendar, channels, campaigns }) {
   const cal = calendars({ db, transaction, env, clock, fetchCalendar });
@@ -126,20 +139,18 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
         enqueue(r, r.event, r.changed);
         if (r.owner && r.owner !== r.user) enqueue({ ...r, user: r.owner }, 'host_' + r.event, r.changed);
       }
-      if (!r.cancelled && !(r.event === 'existing' && localTime(r.end, 10) < r.changed)) {
+      const house = houseRules(r);
+      if (!r.cancelled && !(r.event === 'existing' && stayClock(r, r.end, house.checkout) < r.changed)) {
         for (const [kind, date, hour] of [
-          ['reminder', r.start, 9],
-          ['checkin', r.start, 10],
-          ['checkout', r.end, 17],
+          ['reminder', r.start, '09:00'],
+          ['checkin', r.start, '10:00'],
+          ['checkout', r.end, '17:00'],
         ]) {
-          const due = localTime(
-            addDays(date, -config[kind].days),
-            kind === 'checkout' && !config[kind].days ? 8 : hour,
-          );
+          const due = stayClock(r, addDays(date, -config[kind].days), kind === 'checkout' && !config[kind].days ? '08:00' : hour);
           const when = Math.max(r.changed, due);
           enqueue(r, kind, when);
         }
-        enqueue(r, 'survey', r.departure ? Date.parse(r.departure) : localTime(r.end, 12));
+        enqueue(r, 'survey', r.departure ? Date.parse(r.departure) : stayClock(r, r.end, house.checkout) + 2 * 3600000);
       }
     }
     db.exec('DELETE FROM journey_pending');
@@ -164,6 +175,13 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
       if (e.kind === 'contact_new') {
         const m = db.prepare('SELECT name FROM contact_messages WHERE id=?').get(e.ref);
         if (m) for (const u of team('usuarios', 'hospedes', 'proprietarios')) put(e.kind, e.ref, u.id, { nome: m.name });
+        continue;
+      }
+      if (e.kind === 'refund_due') {
+        const r = machine(e.ref),
+          back = r && situation(r).excess;
+        if (back && !JSON.parse(r.data).demo)
+          for (const u of team('financeiro')) put(e.kind, r.id, u.id, { nome: r.name, imovel: JSON.parse(r.data).name, codigo: r.id.slice(0, 8), valor: formats.money(back, 'pt') });
         continue;
       }
       const l = db.prepare('SELECT l.id,l.owner,l.data,u.name FROM listings l JOIN users u ON u.id=l.owner WHERE l.id=?').get(Number(e.ref));
@@ -191,7 +209,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
     const kind = forHost ? job.kind.slice(5) : job.kind;
     if (!job.source && kind !== 'cancelled' && r.cancelled) return { skip: 'Reserva cancelada' };
     if (['confirmed', 'changed', 'checkout', 'checkin', 'reminder'].includes(kind) && afterStay(r, now)) return { skip: 'Estadia encerrada' };
-    if (['checkin', 'reminder'].includes(kind) && (r.arrival || now >= localTime(r.start, 15))) return { skip: 'Entrada iniciada' };
+    if (['checkin', 'reminder'].includes(kind) && (r.arrival || now >= stayClock(r, r.start, houseRules(r).checkin))) return { skip: 'Entrada iniciada' };
     if (kind === 'reminder') {
       const s = situation(r);
       if (db.prepare("SELECT 1 FROM pix_orders p JOIN movements m ON m.id=p.movement WHERE m.booking=? AND m.state='pending' AND p.reported IS NOT NULL").get(r.id)) return { skip: 'Pix informado em conferência' };
@@ -201,7 +219,7 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
     const tx = job.source && moves(r.id).find((x) => x.id === job.source);
     if (job.channel !== 'inbox' && kind === 'payment' && r.cancelled) return { skip: 'Reserva cancelada' };
     if (kind === 'payment' && tx?.state !== 'paid') return { skip: 'Recebimento não vigente' };
-    if (kind === 'refund' && tx?.state !== 'refunded') return { skip: 'Estorno não vigente' };
+    if (kind === 'refund' && !(tx && sentBack(tx))) return { skip: 'Estorno não vigente' };
     return { tx };
   }
   function compose(kind, person, values, extra = {}) {
@@ -236,15 +254,20 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
     const person = db.prepare(reader).get(job.recipient),
       stay = JSON.parse(r.data),
       s = situation(r);
+    const house = houseRules(r),
+      back = tx && ['refund', 'notice_refunded_host', 'notice_refunded_admin'].includes(job.kind) && sentBack(tx);
     const values = (lang) => ({
       nome: r.name,
+      checkin: hourText(house.checkin, lang),
+      checkout: hourText(house.checkout, lang),
+      devolucao: formats.money(s.excess + s.refunded, lang),
       imovel: stay.name,
       codigo: r.id.slice(0, 8),
       entrada: formats.date(r.start, lang),
       saida: formats.date(r.end, lang),
       total: formats.money(s.total, lang),
       saldo: formats.money(s.due, lang),
-      ...(tx ? { valor: formats.money(tx.cents, lang), metodo: methods[lang][tx.method] || tx.method } : {}),
+      ...(tx ? { valor: formats.money(back || tx.cents, lang), metodo: methods[lang][tx.method] || tx.method } : {}),
     });
     const inside = job.channel === 'inbox';
     const message = compose(job.kind, inside ? { ...person, lang: 'pt' } : person, values, {
@@ -344,19 +367,16 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
       .map((o) => ({ ...o, title: catalog[o.kind].title }));
     const trips = db
       .prepare(
-        'SELECT b.*,g.body FROM bookings b LEFT JOIN guest_guides g ON g.stay=b.stayId WHERE user=?',
+        'SELECT b.*,g.body,t.house,t.zone FROM bookings b LEFT JOIN guest_guides g ON g.stay=b.stayId LEFT JOIN booking_rules t ON t.booking=b.id WHERE b.user=?',
       )
       .all(user)
       .map((r) => {
         const now = clock();
-        const released =
-          !r.cancelled && !afterStay(r, now) && now >= localTime(addDays(r.start, -1), 10);
+        const released = !r.cancelled && !afterStay(r, now) && now >= stayClock(r, addDays(r.start, -1), '10:00');
         return {
           id: r.id,
-          guide: released
-            ? r.body ||
-              'Entrada a partir das 15h. Confira o imóvel e os horários antes de viajar. Saída até as 10h.'
-            : '',
+          released,
+          guide: (released && r.body) || '',
           canRate: ended(r, now),
           response: feedback(r.id),
         };

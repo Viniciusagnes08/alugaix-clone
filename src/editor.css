@@ -144,7 +144,7 @@
   .ed-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .ed-nav { position: static; }
   .ed-progress { display: block; margin: 0 0 10px; font-size: 14.5px; color: var(--ink-2); }
-  .ed-nav ol { grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .ed-nav ol { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
   .ed-nav button, .ed-nav button[aria-current] { justify-content: center; padding: 6px 0; background: none; border-radius: 0; border-bottom: 4px solid var(--line); }
   .ed-nav button.done { border-color: var(--lake-2); }
   .ed-nav button[aria-current] { border-color: var(--brand); }

@@ -128,7 +128,7 @@ export function Privacy({ navigate, Link }) {
   const sections = [
     [
       'O que guardamos',
-      'Nome, e-mail, telefone (se você informar), senha protegida, reservas, pagamentos registrados, mensagens com anfitriões, avaliações, preferências de contato e o histórico de ações na conta. Ao entrar com o Google, recebemos nome, e-mail verificado e o identificador da conta Google.',
+      'Nome, e-mail, telefone (se você informar), senha protegida, reservas, pagamentos registrados, mensagens com anfitriões, avaliações, preferências de contato, a versão dos termos que você aceitou e o histórico de ações na conta. Ao entrar com o Google, recebemos nome, e-mail verificado e o identificador da conta Google.',
     ],
     [
       'Para que usamos',

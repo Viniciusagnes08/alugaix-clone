@@ -1,3 +1,4 @@
+import { arrival, leaving } from './HouseRules';
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
@@ -134,7 +135,7 @@ export function GuestCenter({ messages, list, mine }) {
     </section>
   );
 }
-export function TripExtras({ messages, booking }) {
+export function TripExtras({ messages, booking, house }) {
   const { data, error, save, busy, setError } = messages;
   const [panel, open] = useState(''),
     [score, setScore] = useState(0);
@@ -146,7 +147,7 @@ export function TripExtras({ messages, booking }) {
   if (!info) return null;
   return (
     <div className="trip-extras">
-      {info.guide && (
+      {info.released && (
         <button onClick={() => open('guide')}>
           <KeyRound size={16} />
           Instruções de check-in
@@ -168,7 +169,17 @@ export function TripExtras({ messages, booking }) {
           kind="guest-sheet"
         >
           {panel === 'guide' ? (
-            <p className="guide-copy">{info.guide}</p>
+            <>
+              {house && (
+                <p>
+                  <b>
+                    {arrival(house)} · {leaving(house)}
+                  </b>
+                </p>
+              )}
+              <p className="guide-copy">{info.guide || 'O anfitrião combina a entrega das chaves pelas mensagens. Confira o endereço e os horários antes de viajar.'}</p>
+              {house?.note && <p className="house-note">{house.note}</p>}
+            </>
           ) : (
             <form
               onSubmit={async (e) => {

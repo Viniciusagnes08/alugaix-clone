@@ -4,7 +4,7 @@ import {migratePayouts,payouts} from './payouts.js';
 import { randomUUID } from 'node:crypto';
 import { record } from './admin.js';
 
-import { summarize, entries, states, methods } from './src/billing.js';
+import { summarize, entries, states, methods, refundPlan } from './src/billing.js';
 import { todayISO, validDate } from './src/rules.js';
 
 export function migrateFinance(db) {
@@ -29,6 +29,9 @@ export function migrateFinance(db) {
  INSERT INTO contracts SELECT NEW.id,owner,deposit,commission,demo FROM current_terms WHERE id=NEW.stayId; END;
  CREATE TRIGGER IF NOT EXISTS move_terms AFTER UPDATE OF stayId ON bookings WHEN NEW.stayId<>OLD.stayId AND NEW.user IS NOT NULL BEGIN
  INSERT OR REPLACE INTO contracts SELECT NEW.id,owner,deposit,commission,demo FROM current_terms WHERE id=NEW.stayId; END;`);
+  // Part of a payment that already went back to the traveler.
+  if (!db.prepare('PRAGMA table_info(movements)').all().some((c) => c.name === 'back'))
+    db.exec('ALTER TABLE movements ADD COLUMN back INTEGER NOT NULL DEFAULT 0 CHECK(back>=0)');
 }
 export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecret, bankOptions, reauth = () => {}, holdHours = 0 }) {
   const find = (id) =>
@@ -38,7 +41,8 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
     typeof id === 'string' &&
     db
       .prepare(
-        'SELECT b.*,c.owner,c.deposit,c.commission,c.demo FROM bookings b JOIN contracts c ON c.booking=b.id WHERE b.id=?',
+        `SELECT b.*,c.owner,c.deposit,c.commission,c.demo,k.keep AS kept,k.side,k.rule,k.reason AS cause,k.at AS cancelledAt
+         FROM bookings b JOIN contracts c ON c.booking=b.id LEFT JOIN cancellations k ON k.booking=b.id WHERE b.id=?`,
       )
       .get(id);
   const check = (ok, message = 'Operação indisponível.', code = 409) => {
@@ -94,6 +98,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
       refunded: summary.refunded,
       status: summary.status,
       cancelled: r.cancelled,
+      back: r.cancelled && (summary.excess || summary.refunded) ? { due: summary.excess, done: summary.refunded, side: r.side } : null,
       deadline: ['internal','demo'].includes(mode) ? deadline(r, all) : null,
     };
     if (isAdmin)
@@ -107,15 +112,18 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
         end: r.end,
         commissionRate: r.commission,
         automatic: !!(gateway?.automatic&&db.prepare('SELECT 1 FROM payout_opt_in WHERE booking=?').get(r.id)&&!all.some(m=>m.kind==='payout')),
+        refund: r.cancelled ? { side: r.side, rule: r.rule, reason: r.cause, at: r.cancelledAt, plan: refundPlan(all, summary.excess) } : null,
         moves: all,
       };
     return {
       ...common,
       moves: all
         .filter((m) => m.kind === 'charge')
-        .map(({ id, method, state, cents, mode, created, part, link, kind, pix, settled }) => ({
+        .map(({ id, method, state, cents, mode, created, part, link, kind, pix, settled, back, returned }) => ({
           pix,
           settled,
+          back,
+          returned,
           id,
           method,
           state,
@@ -157,6 +165,23 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
     );
     if (state !== before.state) log(actor, states[state], m, detail);
   }
+  function giveBack(m, cents, actor, reason) {
+    const done = db
+      .prepare("UPDATE movements SET back=back+?,returned=?,reason=?,updated=? WHERE id=? AND updated=? AND state='paid' AND back+?<cents")
+      .run(cents, todayISO(), reason, new Date().toISOString(), m.id, m.updated, cents).changes;
+    check(done, 'O lançamento mudou. Atualize os dados.');
+    log(actor, 'Devolução parcial', m, (cents / 100).toFixed(2) + ' · ' + reason);
+  }
+  // Money already in, and what the guest says was paid but nobody confirmed yet.
+  function standing(id) {
+    const list = rows(id),
+      { received, confirmed } = summarize(contract(id), list, todayISO());
+    return {
+      paid: received + confirmed,
+      waiting: list.reduce((n, m) => n + (m.mode === 'internal' && m.kind === 'charge' && m.state === 'pending' && pix.order(m.id)?.reported ? m.cents : 0), 0),
+    };
+  }
+  const paidOut = (id) => rows(id).some((m) => m.kind === 'payout' && m.state !== 'void');
   function insert(r, kind, mode, method, part, cents, b, user) {
     const id = randomUUID(),
       time = new Date().toISOString();
@@ -200,7 +225,7 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
     const mode = manual ? (r.demo ? 'demo' : 'manual') : env;
     if(!manual&&mode==='internal')check(!payout&&pix.ways().includes(b.method),'Escolha uma forma de pagamento disponível.');
     else if (!manual && mode !== 'demo') requireProvider({ mode });
-    check(!r.cancelled && !s.review, 'Reserva cancelada ou com pendência de conferência.');
+    check((!r.cancelled || (payout && s.ready)) && !s.review, 'Reserva cancelada ou com pendência de conferência.');
     if (payout) {
       if(gateway?.automatic&&db.prepare('SELECT 1 FROM payout_opt_in WHERE booking=?').get(r.id)){
         check(list.some(m=>m.kind==='payout')&&user.master,'Reserva vinculada ao repasse automático.');
@@ -349,17 +374,19 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
           : b.action === 'void' && m.state === 'pending'),
     );
     if (refund) {
+      const all = rows(r.id);
+      check(!all.some((x) => x.kind === 'payout' && x.state !== 'void'), 'Existe repasse vinculado. Confira com o proprietário.');
+      const own = ['manual', 'demo', 'internal'].includes(m.mode),
+        left = m.cents - m.back;
+      // A cancelled booking returns what its rule says; any other refund undoes the whole payment.
       check(
-        !rows(r.id).some((x) => x.kind === 'payout' && x.state !== 'void'),
-        'Existe repasse vinculado. Confira com o proprietário.',
+        Number.isSafeInteger(b.cents) && b.cents > 0 && (r.cancelled ? b.cents <= left && b.cents <= summarize(r, all, todayISO()).excess : b.cents === left),
+        r.cancelled ? 'O valor passa do que falta devolver.' : 'Sem cancelamento, a devolução é do valor inteiro.',
       );
-      check(
-        typeof b.reason === 'string' &&
-          b.reason.trim().length >= 4 &&
-          b.reason.length < 300 &&
-          b.cents === m.cents,
-        'Confirme o valor e informe o motivo ou o comprovante.',
-      );
+      check(typeof b.reason === 'string' && b.reason.trim().length >= 4 && b.reason.length < 300, 'Informe o motivo ou o comprovante.');
+      check(own || b.cents === m.cents, 'Faça a devolução parcial no provedor e confira o lançamento.');
+      check(!m.returnRef, 'Desfaça a conciliação da devolução anterior antes de registrar outra.');
+      if (own && m.state === 'paid' && b.cents < left) return transaction(() => giveBack(m, b.cents, user.id, b.reason.trim()));
     }
     const reason = refund ? b.reason.trim() : '';
     if (['manual','demo','internal'].includes(m.mode))
@@ -530,6 +557,8 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
   return {
     mode,
     payHosts:auto.run,
+    standing,
+    paidOut,
     closeOpen,
     expire,
     async webhook(req, res) {
@@ -577,6 +606,8 @@ export function finance({ db, transaction, fail, gateway, payoutSecret, bankSecr
             fees: a.fees,
             received: a.received,
             paidOut: a.paidOut,
+            kept: r.cancelled && !a.excess ? a.received : 0,
+            returning: r.cancelled ? a.excess : 0,
             payoutState:a.moves.find(m=>m.kind==='payout')?.state,
             enrolled:!!db.prepare('SELECT 1 FROM payout_opt_in WHERE booking=?').get(r.id),
             ready: a.ready,

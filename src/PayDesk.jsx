@@ -303,7 +303,7 @@ function targetsFrom(accounts, users, stays) {
           list.push({
             type: 'entry', id: m.id, side: e.side, booking: a.id, cents: e.signed, from: e.date, who: m.kind === 'payout' ? users[a.owner]?.name : guest,
             keys: [m.reference, m.remote, m.pix?.txid].filter(Boolean),
-            text: (e.side === 'returned' ? 'Estorno' : label(m)) + ' já registrado · ' + where,
+            text: (e.side === 'returned' ? 'Devolução registrada' : label(m) + ' já registrado') + ' · ' + where,
           });
     }
     if (a.ready && !a.automatic)
@@ -586,6 +586,79 @@ export function ReportedQueue({ accounts, users, stays, show }) {
               </button>
             </li>
           ))}
+      </ul>
+    </section>
+  );
+}
+
+const causes = {
+  guest: 'Cancelada pelo viajante', host: 'Cancelada pelo anfitrião', team: 'Cancelada pela equipe',
+};
+const ruling = {
+  withdrawal: 'prazo de arrependimento', free: 'devolução total pela política', night: 'fica a primeira noite', half: '50% das noites',
+  none: 'só a limpeza volta', full: 'devolução total', agreed: 'valor combinado', unpaid: 'pagamento chegou depois do cancelamento',
+};
+export function RefundQueue({ accounts, users, stays, reload, say, show, settle }) {
+  const [busy, setBusy] = useState(''),
+    [problem, setProblem] = useState({});
+  const rows = accounts.filter((a) => a.cancelled && a.excess > 0 && a.mode !== 'sandbox');
+  if (!rows.length) return null;
+  async function done(e, a, step) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(step.id);
+    setProblem({});
+    try {
+      await request('finance', { action: 'refund', id: step.id, cents: step.cents, reason: String(new FormData(e.currentTarget).get('reason')).trim() });
+      await reload();
+      say('Devolução registrada');
+    } catch (err) {
+      setProblem({ [step.id]: err.message });
+    } finally {
+      setBusy('');
+    }
+  }
+  return (
+    <section className="box">
+      <h2>Devoluções para fazer · {rows.length}</h2>
+      <p>Abra o pagamento no aplicativo do banco, use a opção de devolver e registre aqui. O sistema só anota, não movimenta dinheiro.</p>
+      <ul className="refund-list">
+        {rows.map((a) => (
+          <li key={a.id}>
+            <header>
+              <span>
+                <b>
+                  {users[a.user]?.name} · {cash(a.excess)}
+                </b>
+                <small>
+                  {stays[a.stayId]?.name} · {br(a.start)} · {a.refund?.side ? causes[a.refund.side] + ', ' + (ruling[a.refund.rule] || '') : 'Cancelada por falta de pagamento'}
+                </small>
+              </span>
+              <span className="controls">
+                <button onClick={() => show(a.id)}>Ver reserva</button>
+                {settle && a.refund?.side && <button onClick={() => settle(a)}>Mudar valor</button>}
+              </span>
+            </header>
+            {(a.refund?.plan || []).map((step) => {
+              const m = a.moves.find((x) => x.id === step.id);
+              return (
+                <form key={step.id} onSubmit={(e) => done(e, a, step)}>
+                  <p>
+                    Devolver <b>{cash(step.cents)}</b> do pagamento de {cash(m.cents)} ({methods[m.method]}
+                    {m.settled ? ', ' + br(m.settled) : ''}){m.pix?.txid || m.reference ? ' · ' + (m.pix?.txid || m.reference) : ''}
+                  </p>
+                  <div className="controls">
+                    <input name="reason" required minLength={4} maxLength={295} aria-label="Comprovante da devolução" placeholder="Código ou comprovante da devolução" />
+                    <button className="primary" disabled={!!busy}>
+                      {busy === step.id ? 'Salvando…' : 'Já devolvi'}
+                    </button>
+                  </div>
+                  {problem[step.id] && <p role="alert">{problem[step.id]}</p>}
+                </form>
+              );
+            })}
+          </li>
+        ))}
       </ul>
     </section>
   );

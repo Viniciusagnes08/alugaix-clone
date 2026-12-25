@@ -43,6 +43,7 @@ const Trips = React.lazy(() => import('./Trips'));
 const Host = React.lazy(() => import('./Host'));
 const ListingEditor = React.lazy(() => import('./ListingEditor'));
 const Checkout = React.lazy(() => import('./Checkout'));
+const Terms = React.lazy(() => import('./Terms'));
 const Receipt = React.lazy(() => import('./Checkout').then((m) => ({ default: m.Receipt })));
 const Admin = React.lazy(() => import('./Admin'));
 
@@ -159,6 +160,7 @@ function Footer({ navigate }) {
       'Vemora Host',
       [
         ['/contato', 'Fale com a equipe'],
+        ['/termos', 'Termos de uso'],
         ['/privacidade', 'Privacidade e dados'],
         ['/sobre', 'Sobre'],
       ],
@@ -277,7 +279,7 @@ function Home({ navigate }) {
               <MessagesSquare size={18} aria-hidden="true" /> Fale com o anfitrião antes
             </li>
             <li>
-              <ShieldCheck size={18} aria-hidden="true" /> Cancele até o dia da entrada
+              <ShieldCheck size={18} aria-hidden="true" /> Regra de cancelamento clara em cada anúncio
             </li>
           </ul>
         </div>
@@ -528,6 +530,7 @@ const titles = {
   '/favoritos': 'Favoritos',
   '/contato': 'Fale com a equipe',
   '/privacidade': 'Privacidade',
+  '/termos': 'Termos de uso',
   '/sobre': 'Sobre',
 };
 
@@ -598,6 +601,7 @@ function App() {
         )}
       </Simple>
     );
+  else if (pathname === '/termos') page = <Terms navigate={navigate} Link={Link} />;
   else if (pathname === '/contato') page = <Contact navigate={navigate} Link={Link} />;
   else if (pathname === '/viagens') page = <Trips key={user?.id} path={path} navigate={navigate} />;
   else if (pathname === '/estadia')

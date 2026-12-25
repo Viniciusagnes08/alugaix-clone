@@ -1,11 +1,13 @@
 import { useFinance, cash } from './Payments';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CalendarDays, Search, Pencil, ChevronRight } from 'lucide-react';
 import { moduleOptions, useAdmin } from './Admin';
 import { request, Modal } from './Store';
 import { money } from './data';
 import { todayISO, addDays, quote } from './rules';
 import { br, status } from './reports';
+import { houseOf } from './policies';
+import { arrival, leaving, policyNames, policyOf } from './HouseRules';
 
 function Grid({
   columns,
@@ -534,6 +536,15 @@ function Listing({ stay }) {
           Ver localização no mapa
         </a>
       </p>
+      <p>
+        {arrival(houseOf(stay.house))} · {leaving(houseOf(stay.house))} · Cancelamento {policyNames[policyOf(stay)]}
+        {stay.house?.note && (
+          <>
+            <br />
+            {stay.house.note}
+          </>
+        )}
+      </p>
       <a className="button-link full-edit" href={'/anunciar/editar/' + stay.id + '?de=admin'}>
         <Pencil size={15} /> Editar fotos, endereço e comodidades
       </a>
@@ -671,11 +682,51 @@ function Booking({ r, setDraft }) {
     </>
   );
 }
+// How much goes back when the team cancels: everything, what the policy says, or an agreed amount.
+function RefundChoice({ id, preset }) {
+  const [look, setLook] = useState(preset || null),
+    [choice, setChoice] = useState(preset ? 'other' : 'all'),
+    [problem, setProblem] = useState('');
+  useEffect(() => {
+    if (!preset) request('admin/bookings/' + id + '/cancellation').then(setLook).catch((e) => setProblem(e.message));
+  }, []);
+  if (problem) return <p role="alert">{problem}</p>;
+  if (!look) return <p>Consultando pagamentos…</p>;
+  if (!look.paid) return <p>{look.waiting ? 'Há um pagamento informado de ' + cash(look.waiting) + ' em conferência. Se ele cair, a devolução entra na fila do Financeiro.' : 'Nada foi pago, então não há o que devolver.'}</p>;
+  const options = [
+    ['all', 'Devolver tudo', look.paid],
+    ...(look.byRule === look.paid ? [] : [['rule', 'Pela política ' + policyNames[look.policy], look.byRule]]),
+    ['other', 'Outro valor'],
+  ];
+  return (
+    <fieldset className="refund-choice">
+      <legend>Quanto devolver dos {cash(look.paid)} pagos</legend>
+      {!preset &&
+        options.map(([key, text, value]) => (
+          <label className="check" key={key}>
+            <input type="radio" name="choice" checked={choice === key} onChange={() => setChoice(key)} />
+            {text}
+            {value !== undefined && ' · ' + cash(value)}
+          </label>
+        ))}
+      {choice === 'other' ? (
+        <label>
+          Valor a devolver (R$)
+          <input name="refund" type="number" required min="0" step=".01" max={look.paid / 100} defaultValue={(preset ? preset.refund : look.byRule) / 100} />
+        </label>
+      ) : (
+        <input type="hidden" name="refund" value={(choice === 'all' ? look.paid : look.byRule) / 100} />
+      )}
+      <small>O que ficar com a reserva é repassado ao anfitrião, descontada a comissão. A devolução aparece em Financeiro para você fazer pelo banco.</small>
+    </fieldset>
+  );
+}
 function Detail({ r, send, busy }) {
   const { users, stays, open, go, can, setPeriod, setScope, setProperty } = useAdmin();
   const { data: billing } = useFinance(true);
   const balance = billing?.accounts.find((a) => a.id === r.id);
-  const today = todayISO();
+  const today = todayISO(),
+    rules = houseOf(r.house);
   return (
     <>
       <h2>{stays[r.stayId].name}</h2>
@@ -704,6 +755,9 @@ function Detail({ r, send, busy }) {
           {balance.status} · {cash(balance.received)} liquidados · Ver financeiro
         </button>
       )}
+      <p>
+        {arrival(rules)} · {leaving(rules)} · Cancelamento {policyNames[r.policy] || policyNames.flexible}
+      </p>
       {[
         ['arrival', 'Entrada'],
         ['departure', 'Saída'],
@@ -784,6 +838,7 @@ export function Editor({ type, id, preset }) {
     booking: id ? 'Editar reserva' : 'Nova reserva',
     detail: 'Detalhes da reserva',
     cancel: 'Cancelar reserva',
+    settle: 'Mudar valor da devolução',
     person: 'Gerenciar conta',
     listing: 'Editar imóvel',
   }[type];
@@ -849,7 +904,8 @@ export function Editor({ type, id, preset }) {
         guests: +f.guests,
         owner: +f.owner || null,
       });
-    if (type === 'cancel') return send('admin/bookings', { id, mode: 'cancel', reason: f.reason });
+    if (type === 'cancel' || type === 'settle')
+      return send('admin/bookings', { id, mode: type, reason: f.reason, refund: f.refund === undefined ? undefined : Math.round(f.refund * 100) });
     if (type === 'booking')
       return send('admin/bookings', {
         ...draft,
@@ -913,6 +969,19 @@ export function Editor({ type, id, preset }) {
             </p>
             <label>
               Motivo do cancelamento
+              <textarea name="reason" minLength="3" required maxLength="300" />
+            </label>
+            <RefundChoice id={r.id} />
+          </>
+        )}
+        {type === 'settle' && (
+          <>
+            <p>
+              {users[r.user].name} · {stays[r.stayId].name} · {br(r.start)} a {br(r.end)}
+            </p>
+            <RefundChoice id={r.id} preset={preset} />
+            <label>
+              Motivo da mudança
               <textarea name="reason" minLength="3" required maxLength="300" />
             </label>
           </>

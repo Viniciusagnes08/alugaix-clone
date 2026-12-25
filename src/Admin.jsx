@@ -1,7 +1,8 @@
 import Logo from './Logo';
 import { Automation } from './Automation';
 import Today from './Today';
-import { ClipboardList, Workflow } from 'lucide-react';
+import { ClipboardList, Scale, Workflow } from 'lucide-react';
+import { SiteRules } from './SiteRules';
 import { CashDesk } from './CashDesk';
 import { Banknote } from 'lucide-react';
 import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
@@ -52,9 +53,10 @@ const pages = [
   ['usuarios', 'Usuários', ShieldCheck, UserDirectory],
   ['perfis', 'Perfis de acesso', KeyRound, Profiles],
   ['contatos', 'Contatos', Inbox, Contacts],
+  ['regras', 'Termos e empresa', Scale, SiteRules],
   ['atividade', 'Atividade', History, Activity],
 ];
-export const moduleOptions = pages.filter(([k])=>!['perfis','contatos'].includes(k)).map(([key,label]) => [key,label]);
+export const moduleOptions = pages.filter(([k])=>!['perfis','contatos','regras'].includes(k)).map(([key,label]) => [key,label]);
 const Context = createContext(null);
 export const useAdmin = () => useContext(Context);
 const date = new Date(todayISO() + 'T12:00:00Z');
@@ -151,7 +153,7 @@ function Dashboard({ site, path, navigate }) {
     [stage, setStage] = useState('');
   const seq = useRef(0);
   const tab = new URLSearchParams(path.split('?')[1]).get('aba');
-  const can = key => key === 'perfis' ? !!site.user.master
+  const can = key => ['perfis','regras'].includes(key) ? !!site.user.master
     : key === 'contatos' ? ['usuarios','hospedes','proprietarios'].some(k => site.user.modules.includes(k))
     : site.user.modules.includes(key);
   const visible = pages.filter(([k]) => can(k));
@@ -271,7 +273,7 @@ function Dashboard({ site, path, navigate }) {
     go,
     can,
     open: item => {
-      const needs = { booking:'reservas',cancel:'reservas',listing:'imoveis',schedule:'imoveis' };
+      const needs = { booking:'reservas',cancel:'reservas',settle:'financeiro',listing:'imoveis',schedule:'imoveis' };
       if (item && ((needs[item.type] && !can(needs[item.type])) ||
           (item.type === 'detail' && !can('hoje') && !can('reservas'))))
         return setNotice('Módulo sem acesso');

@@ -132,7 +132,8 @@ test('manual, conciliação atômica e estorno após cancelamento', async (t) =>
   await admin({ action: 'match', lines: [line] });
   assert.equal((await full()).moves[0].bankRef, line.ref);
   await admin({ action: 'unmatch', ...line });
-  await guest({}, 200, 'bookings/' + book + '/cancel');
+  await guest({}, 409, 'bookings/' + book + '/cancel');
+  await guest({ refund: 32100 }, 200, 'bookings/' + book + '/cancel');
   assert.equal((await full()).excess, 32100);
   await admin({ action: 'refund', id: m.id, cents: m.cents, reason: 'Comprovante 232' });
   const row = await full();

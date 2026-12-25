@@ -12,6 +12,7 @@ import {
   Minus,
   NotebookPen,
   Plus,
+  ScrollText,
   Sparkles,
   Wallet,
 } from 'lucide-react';
@@ -21,6 +22,8 @@ import PhotoPicker, { photoMin } from './PhotoPicker';
 import { clearDraft, readDraft, saveDraft } from './drafts';
 import { request, useSite } from './Store';
 import { amenities } from './rules';
+import { hourText, houseDefaults, houseHours, houseOf, policies } from './policies';
+import { HouseList, afterLine, freeLine, policyNames } from './HouseRules';
 import { money } from './data';
 import { tr } from './i18n';
 import './editor.css';
@@ -32,6 +35,7 @@ const steps = [
   ['fotos', 'Fotos', Images],
   ['comodidades', 'Comodidades', Sparkles],
   ['preco', 'Preço', Wallet],
+  ['regras', 'Regras', ScrollText],
   ['revisao', 'Revisão', ListChecks],
 ];
 const blank = {
@@ -47,6 +51,8 @@ const blank = {
   price: '',
   cleaning: '',
   point: null,
+  cancellation: 'flexible',
+  house: houseDefaults,
 };
 // Accepts 1200, 1.200, 1.200,50 and 1,200.50: only one or two digits at the end are cents.
 export const value = (text) => {
@@ -85,6 +91,7 @@ function gaps(form, photos, minimum) {
         : !(cleaning >= 0) || cleaning > 100000
           ? 'Confira a taxa de limpeza.'
           : '',
+    regras: form.house.until && form.house.until <= form.house.checkin ? 'O horário final da entrada deve ser depois do inicial.' : '',
     revisao: '',
   };
 }
@@ -107,6 +114,34 @@ function Stepper({ label, hint, name, form, change, max }) {
         </button>
       </div>
     </div>
+  );
+}
+
+function Switch({ label, hint, on, change }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} className="ed-switch" onClick={() => change(!on)}>
+      <span>
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
+      <i aria-hidden="true" />
+    </button>
+  );
+}
+
+function Hour({ label, name, house, change, empty }) {
+  return (
+    <label>
+      <span>{label}</span>
+      <select value={house[name]} onChange={(e) => change({ [name]: e.target.value })}>
+        {empty && <option value="">{empty}</option>}
+        {houseHours[name].map((h) => (
+          <option key={h} value={h}>
+            {hourText(h)}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -155,7 +190,7 @@ export default function ListingEditor({ path, navigate }) {
 }
 
 function Editor({ stay, navigate, back, user }) {
-  const { refresh } = useSite();
+  const { refresh, terms } = useSite();
   const [form, setForm] = useState(() =>
     stay
       ? {
@@ -164,6 +199,7 @@ function Editor({ stay, navigate, back, user }) {
           price: String(stay.price),
           cleaning: String(stay.cleaning),
           point: [stay.lat, stay.lng],
+          house: houseOf(stay.house),
         }
       : blank,
   );
@@ -185,6 +221,7 @@ function Editor({ stay, navigate, back, user }) {
     setDirty(true);
     setForm((f) => ({ ...f, ...part }));
   };
+  const setHouse = (part) => change({ house: { ...form.house, ...part } });
   const setPhotos = (next) => {
     setPhotoList((now) => {
       const list = typeof next === 'function' ? next(now) : next;
@@ -269,6 +306,7 @@ function Editor({ stay, navigate, back, user }) {
         photos: photos.map((p) => p.url),
         lat: point[0],
         lng: point[1],
+        terms,
       });
       sent.current = true;
       if (!stay) await clearDraft(user.id);
@@ -494,6 +532,51 @@ function Editor({ stay, navigate, back, user }) {
               {stay && <p className="hint">Reservas já feitas mantêm os valores originais.</p>}
             </>
           )}
+          {key === 'regras' && (
+            <>
+              <h2>Quais são as regras?</h2>
+              <p className="ed-lead">O viajante vê tudo antes de reservar. Mudanças valem só para novas reservas.</p>
+              <div className="ed-hours">
+                <Hour label="Entrada a partir das" name="checkin" house={form.house} change={setHouse} />
+                <Hour label="Entrada até" name="until" house={form.house} change={setHouse} empty="Qualquer horário" />
+                <Hour label="Saída até as" name="checkout" house={form.house} change={setHouse} />
+                <Hour label="Silêncio a partir das" name="quiet" house={form.house} change={setHouse} empty="Sem horário definido" />
+              </div>
+              <div className="ed-steppers">
+                <Switch
+                  label="Aceita pets"
+                  on={form.features.includes('Aceita pets')}
+                  change={(on) => change({ features: amenities.filter((x) => (x === 'Aceita pets' ? on : form.features.includes(x))) })}
+                />
+                <Switch label="Indicado para crianças" on={form.house.children} change={(children) => setHouse({ children })} />
+                <Switch label="É permitido fumar" on={form.house.smoking} change={(smoking) => setHouse({ smoking })} />
+                <Switch label="Festas e eventos são permitidos" on={form.house.parties} change={(parties) => setHouse({ parties })} />
+              </div>
+              <h3 id="ed-policy">Se o viajante cancelar</h3>
+              <p className="hint">Escolha quanto do valor pago volta para ele.</p>
+              <div className="ed-policies" role="radiogroup" aria-labelledby="ed-policy">
+                {Object.keys(policies).map((key) => (
+                  <button type="button" role="radio" key={key} aria-checked={form.cancellation === key} onClick={() => change({ cancellation: key })}>
+                    <b>{policyNames[key]}</b>
+                    <span>{freeLine(key)}.</span>
+                    <span>{afterLine[key]}</span>
+                  </button>
+                ))}
+              </div>
+              <label>
+                <span>
+                  Outras regras (opcional) <small>{form.house.note.length}/600</small>
+                </span>
+                <textarea
+                  value={form.house.note}
+                  maxLength={600}
+                  rows={4}
+                  placeholder="Ex.: Tire os sapatos ao entrar. A piscina fecha às 22h."
+                  onChange={(e) => setHouse({ note: e.target.value })}
+                />
+              </label>
+            </>
+          )}
           {key === 'revisao' && (
             <>
               <h2>{stay ? 'Confira e salve' : 'Tudo certo para enviar?'}</h2>
@@ -519,7 +602,20 @@ function Editor({ stay, navigate, back, user }) {
                 <Facts stay={preview} />
                 <p className="ed-description">{form.description}</p>
                 {form.features.length > 0 && <Amenities stay={preview} all={amenities} />}
+                <div className="ed-rules">
+                  <HouseList house={form.house} pets={form.features.includes('Aceita pets')} />
+                  <p>{freeLine(form.cancellation)}.</p>
+                </div>
               </article>
+              {!stay && (
+                <p className="agree">
+                  Ao enviar, você declara que pode alugar este imóvel e aceita os{' '}
+                  <a href="/termos" target="_blank">
+                    Termos de uso
+                  </a>
+                  .
+                </p>
+              )}
             </>
           )}
         </section>

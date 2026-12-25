@@ -4,7 +4,7 @@ import { useAdmin } from './Admin';
 import { Export } from './Insights';
 import { useFinance, cash, cents, Payment } from './Payments';
 import { entries, environments, methods, label } from './billing';
-import { PaySetup, PayoutQueue, ReportedQueue, StatementImport } from './PayDesk';
+import { PaySetup, PayoutQueue, RefundQueue, ReportedQueue, StatementImport } from './PayDesk';
 import { br } from './reports';
 import { todayISO } from './rules';
 import { request, Modal } from './Store';
@@ -204,6 +204,7 @@ export function CashDesk() {
     search,
     match,
     setNotice,
+    open,
   } = useAdmin();
   const { data, error, load } = useFinance(true, site);
   const [tab, setTab] = useState('Cobranças'),
@@ -242,7 +243,7 @@ export function CashDesk() {
       a.moves.flatMap((m) =>
         entries([m]).map((e) => ({
           ...e,
-          description: (e.side === 'returned' ? 'Estorno' : label(m)) + ' · ' + methods[m.method],
+          description: (e.side === 'returned' ? 'Devolução' : label(m)) + ' · ' + methods[m.method],
           referenceId: m.reference,
           remote: m.remote,
         })),
@@ -288,7 +289,7 @@ export function CashDesk() {
         ['Liquidado', total('received')],
         ['A liquidar', total('confirmed')],
         ['A receber', total('due')],
-        ['Estornado', total('refunded')],
+        ['Devolvido', total('refunded')],
       ];
   function show(a) {
     select(a.id);
@@ -325,6 +326,8 @@ export function CashDesk() {
       </section>
       {tab==='Configuração'&&data.receiver!==undefined&&<PaySetup data={data} reload={load} say={setNotice}/>}
       {tab==='Cobranças'&&<ReportedQueue accounts={data.accounts} users={users} stays={stays} show={openAccount}/>}
+      {tab==='Cobranças'&&<RefundQueue accounts={data.accounts} users={users} stays={stays} reload={load} say={setNotice} show={openAccount}
+        settle={a=>open({type:'settle',id:a.id,preset:{paid:a.received+a.confirmed,refund:a.excess}})}/>}
       {tab==='Repasses'&&<PayoutQueue accounts={data.accounts} payable={data.payable||[]} users={users} stays={stays} reload={load} say={setNotice}/>}
       {tab==='Extrato'&&<StatementImport accounts={data.accounts} users={users} stays={stays} reload={load} show={openAccount}/>}
       {tab==='Configuração'&&data.defaultCommission!==undefined&&<section className="box">
@@ -416,7 +419,7 @@ export function CashDesk() {
                           'Liquidado',
                           'A liquidar',
                           'Em aberto',
-                          'Estornado',
+                          'Devolvido',
                           'Taxas',
                           'Comissão',
                           'Liberado',

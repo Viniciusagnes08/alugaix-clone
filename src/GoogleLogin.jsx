@@ -13,7 +13,7 @@ function loadGoogle() {
   });
 }
 
-export function GoogleLogin({ done }) {
+export function GoogleLogin({ done, terms }) {
   const button = useRef(null);
   const [link, setLink] = useState('');
   const [message, setMessage] = useState('');
@@ -26,7 +26,7 @@ export function GoogleLogin({ done }) {
     try {
       const response = await fetch('/api/google', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nostay': '1' },
-        body: JSON.stringify({ credential, password, mfaCode }),
+        body: JSON.stringify({ credential, password, mfaCode, terms }),
       });
       const result = await response.json();
       if (result.link) return setLink(credential);

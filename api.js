@@ -19,6 +19,9 @@ import { campaigns as createCampaigns, migrateCampaigns } from './campaigns.js';
 import { installContactLinks } from './contact-links.js';
 import { installAccount } from './account.js';
 import { installContact, migrateContact } from './contact.js';
+import { migrateSite, siteRules } from './site-rules.js';
+import { cancellations, migrateCancellations } from './cancellations.js';
+import { houseHours, houseOf, policies } from './src/policies.js';
 import sharp from 'sharp';
 import { stays } from './src/data.js';
 import { withSamplePhotos } from './sample-photos.js';
@@ -63,8 +66,12 @@ function validateListing(b) {
     fail('Marque o imóvel no mapa.');
   if (!Array.isArray(b.features) || !b.features.every((x) => amenities.includes(x)))
     fail('Confira as comodidades.');
+  const cancellation = b.cancellation ?? 'flexible';
+  if (!Object.hasOwn(policies, cancellation)) fail('Escolha uma política de cancelamento.');
   return {
     ...listing,
+    cancellation,
+    house: validateHouse(b.house ?? {}),
     lat: b.lat,
     lng: b.lng,
     price: b.price,
@@ -74,6 +81,18 @@ function validateListing(b) {
     rating: 0,
     reviews: 0,
   };
+}
+function validateHouse(b) {
+  const house = houseOf({});
+  for (const [key, options] of Object.entries(houseHours)) {
+    const value = b[key] ?? house[key];
+    if (!options.includes(value) && !(value === '' && ['until', 'quiet'].includes(key))) fail('Confira os horários do imóvel.');
+    house[key] = value;
+  }
+  if (house.until && house.until <= house.checkin) fail('O horário final da entrada deve ser depois do inicial.');
+  for (const key of ['children', 'smoking', 'parties']) house[key] = typeof b[key] === 'boolean' ? b[key] : house[key];
+  house.note = clean(b.note, 600);
+  return house;
 }
 async function photo(buffer) {
   if (typeof buffer !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/.test(buffer))
@@ -155,6 +174,8 @@ export function createApi(file, gateway = null, options = {}) {
     migrateDirect(db);
     migrateChannels(db);
     migrateCampaigns(db);
+    migrateSite(db);
+    migrateCancellations(db);
     for (const s of stays) {
       if (getStay(s.id)) continue;
       const features = amenities.filter((x, i) => i < 4 || i === 8 || (i + s.id) % 3 === 0);
@@ -196,6 +217,8 @@ export function createApi(file, gateway = null, options = {}) {
     bankOptions: options.picpay,
     reauth: (req) => requireMfa(req, req.account.id, Date.now()),
   });
+  const site = siteRules({ db, transaction, fail, json: express.json({ limit: '300kb' }), clean, clock: options.clock });
+  const ending = cancellations({ db, fail, billing, withdrawal: site.withdrawal, clock: options.clock });
   if(gateway?.webhook)api.post(gateway.webhook, express.json({ limit: '1mb' }), billing.webhook);
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -229,7 +252,8 @@ export function createApi(file, gateway = null, options = {}) {
   api.get('/state', (req, res) => {
     const user = req.account;
     const mine = user
-      ? db.prepare('SELECT * FROM bookings WHERE user=? ORDER BY rowid DESC').all(user.id)
+      ? db.prepare('SELECT b.*,q.policy,q.house,q.zone,q.price FROM bookings b LEFT JOIN booking_rules q ON q.booking=b.id WHERE b.user=? ORDER BY b.rowid DESC').all(user.id)
+          .map((r) => ({ ...r, house: houseOf(JSON.parse(r.house || '{}')), price: r.price && JSON.parse(r.price) }))
       : [];
     const scores = Object.fromEntries(
       db
@@ -261,7 +285,8 @@ export function createApi(file, gateway = null, options = {}) {
       payments: billing.mode(),
       exchange: exchange.current(),
       user: user ? { ...user, verified: verifiedEmail(user) } : null,
-      rules: { maxNights: limits.nights, maxOpen: limits.open, verify: channels.accountReady(), mfa: !!mfaKey(env) },
+      rules: { maxNights: limits.nights, maxOpen: limits.open, verify: channels.accountReady(), mfa: !!mfaKey(env), withdrawal: site.withdrawal() },
+      terms: site.version(),
       list,
       ranges: ranges(),
       mine,
@@ -331,6 +356,7 @@ export function createApi(file, gateway = null, options = {}) {
       !matchesPassword(hash, existing.hash)
     )
       fail('E-mail ou senha incorretos.', 401);
+    if (req.path === '/register') site.welcome(id, req.body.terms);
     session(req, res, id);
     res.json({ ok: true });
   });
@@ -371,7 +397,7 @@ export function createApi(file, gateway = null, options = {}) {
   }
   googleLogin({
     api, db, transaction, json, authLimit, fail, session,
-    clientId: options.googleClientId, keys: options.googleKeys,
+    clientId: options.googleClientId, keys: options.googleKeys, welcome: (...a) => site.welcome(...a),
     async checkPassword(user, password) {
       if (typeof password !== 'string' || password.length > 128) return false;
       return matchesPassword(await hashPassword(password, user.salt), user.hash);
@@ -417,6 +443,7 @@ export function createApi(file, gateway = null, options = {}) {
     res.clearCookie('nostay', { path: '/' }).json({ ok: true });
   });
   const inbox = installContact({ api, db, transaction, fail, clean });
+  site.open(api);
   api.use((req, res, next) =>
     req.account ? next() : res.status(401).json({ error: 'Entre na sua conta para continuar.' }),
   );
@@ -508,7 +535,8 @@ export function createApi(file, gateway = null, options = {}) {
     express.json({ limit: '256kb' }),
     billing.act,
   );
-  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount, inbox });
+  installAdmin({ api, db, transaction, fail, clean, json, asStay, checkDates, integer, amount, inbox, ending });
+  site.manage(api);
   api.use('/admin/automation', (req,res,next) => {
     if (!allowed(req.account,'automacoes')) fail('Módulo sem acesso.',403);
     next();
@@ -551,6 +579,7 @@ export function createApi(file, gateway = null, options = {}) {
   api.post('/listings', saveListing, async (req, res) => {
     requireVerified(req.account);
     const listing = validateListing(req.body);
+    site.check(req.body.terms);
     const reviewer = allowed(req.account, 'imoveis');
     if (!reviewer) listing.review = true;
     const { fresh, paths } = await readPhotos(req.body.photos, photoLimit[0]);
@@ -561,9 +590,11 @@ export function createApi(file, gateway = null, options = {}) {
       storePhotos(fresh);
       db.prepare("UPDATE users SET marketMode='host',host=1 WHERE id=?").run(req.account.id);
       record(db, req.account.id, 'Imóvel cadastrado', listing.name);
-      return db
+      const created = db
         .prepare('INSERT INTO listings(owner,data,paused) VALUES(?,?,?)')
         .run(req.account.id, JSON.stringify(listing), reviewer ? 0 : 1).lastInsertRowid;
+      site.agree(req.account.id, req.body.terms, 'listing', created);
+      return created;
     });
     res.status(201).json({ id, review: !reviewer });
   });
@@ -613,6 +644,8 @@ export function createApi(file, gateway = null, options = {}) {
         JSON.stringify(paths) !== JSON.stringify(before.photos) && 'Fotos',
         fields.price !== stay.price && 'Diária',
         (fields.name !== stay.name || fields.description !== stay.description) && 'Textos',
+        fields.cancellation !== (stay.cancellation || 'flexible') && 'Política de cancelamento',
+        JSON.stringify(houseOf(fields.house)) !== JSON.stringify(houseOf(stay.house)) && 'Regras da casa',
       ].filter(Boolean);
       record(db, req.account.id, 'Anúncio editado', fields.name + ' #' + id, changes.join(', '));
       return !!data.review;
@@ -704,22 +737,23 @@ export function createApi(file, gateway = null, options = {}) {
       db.prepare(
         'INSERT INTO bookings(id,stayId,user,start,end,guests,total,created) VALUES(?,?,?,?,?,?,?,?)',
       ).run(id, stayId, req.account.id, start, end, guests, price.total, Date.now());
+      ending.keepPrice(id, price);
+      site.agree(req.account.id, req.body.terms, 'booking', id);
       record(db, req.account.id, 'Reserva pelo site', stay.name + ' · ' + id.slice(0, 8));
     });
     res.status(201).json({ id });
   });
+  const ownTrip = (req, code) => {
+    if (!db.prepare('SELECT 1 FROM bookings WHERE id=? AND user=?').get(req.params.id, req.account.id))
+      fail('Esta reserva não pode ser cancelada.', code);
+    return req.params.id;
+  };
+  api.get('/bookings/:id/cancellation', (req, res) => res.json(ending.outcome(ownTrip(req, 404))));
   api.post('/bookings/:id/cancel', json, (req, res) => {
     transaction(() => {
-      if (
-        !db
-          .prepare(
-            'UPDATE bookings SET cancelled=1 WHERE id=? AND user=? AND cancelled=0 AND arrival IS NULL AND start>=?',
-          )
-          .run(req.params.id, req.account.id, todayISO()).changes
-      )
-        fail('Esta reserva não pode ser cancelada.', 409);
-      billing.closeOpen(req.params.id, req.account.id, 'Reserva cancelada pelo viajante');
-      record(db, req.account.id, 'Cancelamento pelo hóspede', req.params.id.slice(0, 8));
+      const id = ownTrip(req, 409);
+      const money = ending.cancel(id, 'guest', req.account.id, { refund: req.body.refund });
+      record(db, req.account.id, 'Cancelamento pelo hóspede', id.slice(0, 8), money);
     });
     res.json({ ok: true });
   });

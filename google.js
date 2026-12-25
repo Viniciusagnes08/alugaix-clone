@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 
-export function googleLogin({ api, db, transaction, json, authLimit, fail, session, checkPassword,
+export function googleLogin({ api, db, transaction, json, authLimit, fail, session, checkPassword, welcome = () => {},
   clientId = process.env.GOOGLE_CLIENT_ID, keys = googleKeys }) {
   if (!/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId)) {
     api.get('/google', (_, res) => res.json({ enabled: false }));
@@ -65,6 +65,7 @@ export function googleLogin({ api, db, transaction, json, authLimit, fail, sessi
       const name = String(claims.name || email.split('@')[0]).trim().slice(0, 70) || 'Hóspede';
       const id = current?.id ?? db.prepare('INSERT INTO users(name,email,salt,hash) VALUES(?,?,?,?)')
         .run(name, email, randomBytes(16).toString('hex'), randomBytes(64)).lastInsertRowid;
+      if (!current) welcome(id, req.body.terms);
       if (!linked) db.prepare('INSERT INTO google_accounts(subject,user) VALUES(?,?)').run(sub, id);
       // Google already confirmed this address.
       db.prepare('INSERT INTO verified_emails(user,email,verified_at) VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET email=excluded.email,verified_at=excluded.verified_at').run(id, email, Date.now());

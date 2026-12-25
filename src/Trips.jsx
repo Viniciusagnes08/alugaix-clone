@@ -4,11 +4,13 @@ import Chat from './Chat';
 import './host.css';
 import { cash, GuestBill, useFinance } from './Payments';
 import React, { useState } from 'react';
-import { useSite, request, Modal } from './Store';
+import { useSite, Modal } from './Store';
 import { readRequests, removeRequest, nightsBetween, todayISO } from './booking';
 import { money } from './data';
 import { Approx } from './Currency';
 import { br } from './reports';
+import CancelTrip from './CancelTrip';
+import { arrival, leaving, policyNames } from './HouseRules';
 const full = (s) => br(s);
 const tabs=[
   ['inicio','Visão geral',LayoutDashboard],['reservas','Reservas',CalendarCheck],['viagens','Viagens',Compass],
@@ -17,8 +19,7 @@ const tabs=[
 export default function Trips({ path, navigate, upcoming = false, Card }) {
   const { user, mine, refresh, list, likes, localLikes, unread, toggle } = useSite();
   const [sim, setSim] = useState(readRequests),
-    [selected, setSelected] = useState(null),
-    [error, setError] = useState('');
+    [selected, setSelected] = useState(null);
   const { data: finance, error: financeError, load } = useFinance(false, mine);
   const messages = useMessages(false, user ? mine : null);
   const created = new URLSearchParams(path.split('?')[1]).get('nova');
@@ -39,21 +40,17 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
   const example=a=>['demo','sandbox'].includes(a.mode)||list.find(s=>s.id===mine.find(r=>r.id===a.id)?.stayId)?.demo;
   const sum=k=>finance?cash(accounts.filter(a=>!example(a)).reduce((n,a)=>n+a[k],0)):'—';
   const summary=tab==='inicio'?[['Viagens atuais e próximas',next.length],['Saldo a pagar',sum('due')],['Imóveis favoritos',likes.length],['Mensagens não lidas',unread?.guest||0]]:
-    [['Pagamentos feitos',sum('received')],['Em compensação',sum('confirmed')],['Saldo a pagar',sum('due')],['Estornado',sum('refunded')]];
-  async function cancel() {
-    try {
-      if (selected.local) {
-        removeRequest(selected.id);
-        setSim(readRequests());
-      } else {
-        await request('bookings/' + selected.id + '/cancel', {});
-        await refresh();
-      }
-      setSelected(null);
-      navigate('/viajante?aba=reservas');
-    } catch (e) {
-      setError(e.message);
-    }
+    [['Pagamentos feitos',sum('received')],['Em compensação',sum('confirmed')],['Saldo a pagar',sum('due')],['Devolvido',sum('refunded')]];
+  function forget() {
+    removeRequest(selected.id);
+    setSim(readRequests());
+    setSelected(null);
+    navigate('/viajante?aba=reservas');
+  }
+  async function cancelled() {
+    await Promise.all([refresh(), load()]);
+    setSelected(null);
+    navigate('/viajante?aba=reservas');
   }
   return (
     <main className="container vt trips-page">
@@ -132,11 +129,16 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
                 </p>
                 {(upcoming||tab==='viagens'||tab==='inicio') && (
                   <p>
-                    Entrada às 15h · Saída até as 10h
-                    <br />
+                    {r.house && (
+                      <>
+                        {arrival(r.house)} · {leaving(r.house)}
+                        <br />
+                      </>
+                    )}
                     {stay.area}, {stay.city}
                   </p>
                 )}
+                {r.policy && !r.cancelled && r.start >= today && <p>Cancelamento: {policyNames[r.policy]}</p>}
                 <strong>{money(r.total ?? stay.price * nights)}</strong> <Approx value={r.total ?? stay.price * nights} />
                 {!r.local && (
                   <GuestBill
@@ -147,7 +149,7 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
                     load={load}
                   />
                 )}
-                {!r.local && <TripExtras booking={r.id} messages={messages} />}
+                {!r.local && <TripExtras booking={r.id} messages={messages} house={r.house} />}
                 <div className="trip-actions">
                   {user&&!r.local&&stay.canChat&&!stay.mine&&<button onClick={()=>navigate('/viajante?aba=mensagens&imovel='+stay.id)}>Falar com o anfitrião</button>}
                   <button
@@ -165,10 +167,7 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
                   </button>
                   {(r.local || (!r.cancelled && !r.arrival && r.start >= todayISO())) && (
                     <button
-                      onClick={() => {
-                        setSelected(r);
-                        setError('');
-                      }}
+                      onClick={() => setSelected(r)}
                     >
                       {r.local ? 'Excluir simulação' : 'Cancelar reserva'}
                     </button>
@@ -187,24 +186,20 @@ export default function Trips({ path, navigate, upcoming = false, Card }) {
           </a>
         </div>
       )}
-      {selected && (
-        <Modal
-          title={selected.local ? 'Excluir esta simulação?' : 'Cancelar esta reserva?'}
-          close={() => setSelected(null)}
-        >
+      {selected && !selected.local && (
+        <CancelTrip trip={selected} stay={list.find((s) => s.id === selected.stayId)} close={() => setSelected(null)} done={cancelled} />
+      )}
+      {selected?.local && (
+        <Modal title="Excluir esta simulação?" close={() => setSelected(null)}>
           <p>
-            {full(selected.start)} a {full(selected.end)} ·{' '}
-            {selected.local
-              ? 'A simulação será removida deste navegador.'
-              : 'As noites serão liberadas. Se já houver pagamento, a administração deverá conferir o estorno.'}
+            {full(selected.start)} a {full(selected.end)}. A simulação será removida deste navegador.
           </p>
-          {error && <p role="alert">{error}</p>}
           <div className="sheet-actions">
             <button className="plain" onClick={() => setSelected(null)}>
               Manter
             </button>
-            <button className="black-button" onClick={cancel}>
-              {selected.local ? 'Confirmar exclusão' : 'Confirmar cancelamento'}
+            <button className="black-button" onClick={forget}>
+              Confirmar exclusão
             </button>
           </div>
         </Modal>

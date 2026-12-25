@@ -312,3 +312,24 @@
 .ops .desk-pay .pay-warn { background: #fff6e8; color: #914411; border-radius: 10px; padding: 10px 14px; margin-top: 10px; }
 .ops .desk-pay .box h2 .badge { font-family: var(--font-body); font-weight: 600; letter-spacing: 0; }
 .ops .desk-pay .pay-form + .method, .ops .desk-pay .box > p.method { margin-top: 12px; }
+
+.refund-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+.refund-list > li { border: 1px solid #eedac0; background: #fffaf1; border-radius: 14px; padding: 16px 18px; display: grid; gap: 12px; }
+.ops .refund-list header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px 18px; flex-wrap: wrap; padding: 0; border: 0; }
+.refund-list :is(b, small) { overflow-wrap: anywhere; }
+.refund-list header small { display: block; color: #5f6880; margin-top: 2px; }
+.refund-list form { display: grid; gap: 8px; border-top: 1px solid #eedac0; padding-top: 12px; }
+.refund-list form p { margin: 0; }
+.refund-list form .controls { flex-wrap: wrap; }
+.refund-list form input { flex: 1 1 240px; min-width: 0; }
+.refund-choice { border: 1px solid #e1e6ef; border-radius: 12px; padding: 12px 16px 14px; margin: 4px 0 14px; display: grid; gap: 8px; }
+.refund-choice legend { font-weight: 600; padding: 0 6px; }
+.refund-choice small { color: #5f6880; line-height: 1.45; }
+.site-rules { display: grid; gap: 16px; }
+.ops .site-rules .box h2 { margin: 0 0 6px; }
+.ops .site-rules .box > p { max-width: 74ch; line-height: 1.5; }
+.ops .site-rules .box > .controls { margin-top: 14px; }
+.ops .site-rules .box > .method { margin-top: 12px; }
+.ops .site-rules .terms-text { width: 100%; margin-top: 12px; font: 400 14.5px/1.6 ui-monospace, 'SFMono-Regular', Consolas, monospace; border-radius: 12px; padding: 14px 16px; }
+.site-rules .terms-preview { max-width: none; margin-top: 12px; border: 1px solid #e1e6ef; border-radius: 12px; padding: 4px 24px 14px; max-height: 560px; overflow: auto; }
+.ops .site-rules .controls button[aria-pressed='true'] { background: #182f60; color: white; border-color: #182f60; }

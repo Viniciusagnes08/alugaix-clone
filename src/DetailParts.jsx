@@ -9,7 +9,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Clock3,
   CookingPot,
   CreditCard,
   DoorOpen,
@@ -26,6 +25,7 @@ import {
 import { Modal } from './Store';
 import { tr } from './i18n';
 import { amenities as known } from './rules';
+import { freeLine, policyOf } from './HouseRules';
 
 const PlaceMap = React.lazy(() => import('./PlaceMap'));
 
@@ -180,7 +180,7 @@ export function Highlights({ stay }) {
     has('Estacionamento') && [Car, 'Tem onde estacionar', 'O anúncio inclui estacionamento.'],
     has('Cozinha equipada') && [CookingPot, 'Cozinha para usar', 'Equipada para preparar as refeições.'],
   ].filter(Boolean);
-  const list = [...rows.slice(0, 2), [CalendarX2, 'Dá para mudar de ideia', 'Cancele até o dia da entrada em Minhas viagens.']];
+  const list = [...rows.slice(0, 2), [CalendarX2, 'Dá para mudar de ideia', freeLine(policyOf(stay)) + '.']];
   return (
     <ul className="highlights">
       {list.map(([Icon, title, text]) => (
@@ -236,33 +236,7 @@ export function Location({ stay }) {
   );
 }
 
-export function GoodToKnow() {
-  return (
-    <div className="good-to-know">
-      <div>
-        <Clock3 size={24} strokeWidth={1.6} aria-hidden="true" />
-        <h3>Regras da casa</h3>
-        <p>Check-in a partir das 15h</p>
-        <p>Check-out até as 10h</p>
-        <p>Sem festas ou eventos</p>
-      </div>
-      <div>
-        <CalendarX2 size={24} strokeWidth={1.6} aria-hidden="true" />
-        <h3>Cancelamento</h3>
-        <p>Você cancela em Minhas viagens até o dia da entrada.</p>
-        <p>Se já houver pagamento, a equipe confere a devolução.</p>
-      </div>
-      <div>
-        <CreditCard size={24} strokeWidth={1.6} aria-hidden="true" />
-        <h3>Pagamento</h3>
-        <p>Confirmar a reserva não cobra nada.</p>
-        <p>O pagamento é uma etapa separada, na sua conta.</p>
-      </div>
-    </div>
-  );
-}
-
-export function Assurances() {
+export function Assurances({ stay }) {
   return (
     <ul className="assurances">
       <li>
@@ -272,7 +246,7 @@ export function Assurances() {
         <CreditCard size={17} aria-hidden="true" /> Nada é cobrado ao confirmar
       </li>
       <li>
-        <CalendarX2 size={17} aria-hidden="true" /> Cancele até o dia da entrada
+        <CalendarX2 size={17} aria-hidden="true" /> {freeLine(policyOf(stay))}
       </li>
     </ul>
   );

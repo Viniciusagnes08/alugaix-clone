@@ -9,6 +9,9 @@ import { todayISO } from './rules';
 import './payments.css';
 export const cash = (n) => money(n / 100);
 export const cents = (v) => Math.round(Number(v) * 100);
+// The guest reads the refund as something on its way; the team reads it as something to do.
+const guestStatus = (s) => (s === 'A devolver' ? 'Devolução em andamento' : tr(s));
+const endings = { guest: 'Cancelada pelo viajante', host: 'Cancelada pelo anfitrião', team: 'Cancelada pela equipe' };
 export function useFinance(admin = false, version, watch = false) {
   const { user } = useSite();
   const [data, set] = useState(null),
@@ -67,7 +70,7 @@ export function OwnerStatement() {
             {br(a.start)} a {br(a.end)} ·{' '}
             {a.review
               ? 'Em revisão'
-              : a.cancelled
+              : a.cancelled && !a.share
                 ? 'Cancelada'
                 : a.paidOut
                   ? 'Repassado'
@@ -79,7 +82,7 @@ export function OwnerStatement() {
             Recebido {cash(a.received)} · Taxas {cash(a.fees)} · Comissão {cash(a.commission)}
           </p>
           <strong>
-            {a.cancelled
+            {a.review
               ? 'Saldo em revisão'
               : a.paidOut
                 ? 'Repassado ' + cash(a.paidOut)
@@ -113,8 +116,8 @@ export function GuestBill({ account: a, stay, load, checkout=false, navigate }) 
         <ArrowUpRight size={15} />
       </button>
       <span>
-        {tr(a.status)}
-        {!!a.due && !a.cancelled ? ' · ' + cash(a.due) : ''}
+        {guestStatus(a.status)}
+        {!!a.due && !a.cancelled ? ' · ' + cash(a.due) : a.back?.due ? ' · ' + cash(a.back.due) : ''}
       </span>
       {!!a.deadline && (
         <span>
@@ -189,7 +192,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
       b.owner = a.owner;
     }
     if(stage==='confirmPix')b.reference=String(f.reference).trim();
-    if (stage === 'refund') b.cents = move.cents;
+    if (stage === 'refund') b.cents = a.cancelled ? cents(f.amount) : move.cents - (move.back || 0);
     if (stage === 'charge') {
       b.cents = amount;
       b.part = deposit && signal ? 'deposit' : 'total';
@@ -224,7 +227,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
         <div className="pay-title">
           <b>{title}</b>
           <small>
-            #{a.id.slice(0, 8)} · {tr(a.status)}
+            #{a.id.slice(0, 8)} · {admin ? a.status : guestStatus(a.status)}
           </small>
         </div>
         {test && (
@@ -249,8 +252,15 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
           </span>
         </div>
         {!!a.confirmed && <p>Confirmado, aguardando liquidação · {cash(a.confirmed)}</p>}
-        {!!a.refunded && <p>Estornado · {cash(a.refunded)}</p>}
-        {!!a.cancelled && <p>Reserva cancelada. A devolução de valores é tratada pela administração.</p>}
+        {!!a.refunded && <p>Devolvido · {cash(a.refunded)}</p>}
+        {!!a.cancelled && (
+          <p>
+            {a.back?.due
+              ? `Reserva cancelada. Falta devolver ${cash(a.back.due)}.`
+              : 'Reserva cancelada. Não há valores pendentes de devolução.'}
+          </p>
+        )}
+        {admin && a.refund?.side && <p>{endings[a.refund.side] + (a.refund.reason ? ': ' + a.refund.reason : '')}</p>}
         {admin && (
           <div className="sharebox">
             <b>{owner?.name || 'Sem proprietário vinculado na reserva'}</b>
@@ -264,7 +274,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                   ? 'A repassar ' + cash(a.share)
                   : 'Repasse indisponível'}
             </p>
-            {!!a.excess && <strong>Conferir devolução de {cash(a.excess)}</strong>}
+            {!!a.excess && !a.cancelled && <strong>Conferir devolução de {cash(a.excess)}</strong>}
           </div>
         )}
         {notice && <p role="status">{notice}</p>}
@@ -283,6 +293,7 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                   {m.kind === 'payout' && m.state === 'pending' ? 'Em processamento' : states[m.state]} ·{' '}
                   {br(todayISO(new Date(m.created)))}
                 </small>
+                {m.back > 0 && m.state === 'paid' && <small>Devolvido {cash(m.back)} em {br(m.returned)}</small>}
                 {!admin && m.state === 'paid' && <small>Referência do pagamento · {m.id}</small>}
                 {admin && (
                   <small className="ref">
@@ -371,7 +382,8 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
                   {admin &&
                     m.kind === 'charge' &&
                     ['confirmed', 'paid'].includes(m.state) &&
-                    !a.paidOut && <button onClick={() => start('refund', m)}>Estornar</button>}
+                    !a.paidOut &&
+                    (!a.cancelled || a.excess > 0) && <button onClick={() => start('refund', m)}>Registrar devolução</button>}
                 </div>
               </section>
             ))}
@@ -531,12 +543,30 @@ export function Payment({ a, close, load, title, admin = false, owner, transfers
             {stage === 'void' && <p>Cancelar a cobrança de {cash(move.cents)} mantém a reserva.</p>}
             {stage === 'refund' && (
               <>
-                <p>
-                  {['manual','internal'].includes(move.mode)
-                    ? 'Confirme a devolução já realizada de '
-                    : 'Estornar integralmente '}
-                  {cash(move.cents)}. A reserva mantém sua situação atual.
-                </p>
+                {a.cancelled ? (
+                  <>
+                    <p>Devolva pelo aplicativo do banco, no próprio pagamento, e registre aqui. Falta devolver {cash(a.excess)}.</p>
+                    <label>
+                      Valor devolvido (R$)
+                      <input
+                        name="amount"
+                        type="number"
+                        required
+                        step=".01"
+                        min=".01"
+                        max={Math.min(a.excess, move.cents - (move.back || 0)) / 100}
+                        defaultValue={(a.refund?.plan.find((x) => x.id === move.id)?.cents || a.excess) / 100}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <p>
+                    {['manual','internal'].includes(move.mode)
+                      ? 'Confirme a devolução já realizada de '
+                      : 'Estornar integralmente '}
+                    {cash(move.cents)}. A reserva mantém sua situação atual.
+                  </p>
+                )}
                 <label>
                   Motivo ou referência do comprovante
                   <input name="reason" minLength="4" maxLength="295" required />

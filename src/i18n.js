@@ -1,4 +1,5 @@
 import React from 'react';
+import { hourText } from './policies.js';
 
 // Languages of the public site. Portuguese is the source language: it needs no dictionary.
 export const languages = { pt: 'Português', en: 'English', es: 'Español' };
@@ -61,6 +62,11 @@ export function t(key, ...values) {
   return fill(found === undefined ? key : key.replace(text, () => found), values);
 }
 
+// Dates and times inside a server text arrive in the Portuguese format.
+const localize = (value) => {
+  const hour = value.match(/^(\d{1,2})h(\d\d)?$/);
+  return hour ? hourText(hour[1] + ':' + (hour[2] || '00'), lang) : date(value);
+};
 // Text that arrives from the server: exact entries first, then the ones with values inside.
 export function tr(text) {
   if (typeof text !== 'string' || lang === 'pt') return text;
@@ -74,7 +80,7 @@ export function tr(text) {
     });
   for (const [test, names, value] of patterns) {
     const match = text.match(test);
-    if (match) return value.replace(/\{([a-z]+)\}/g, (_, name) => match[names.indexOf(name) + 1] ?? '');
+    if (match) return value.replace(/\{([a-z]+)\}/g, (_, name) => localize(match[names.indexOf(name) + 1] ?? ''));
   }
   return text;
 }

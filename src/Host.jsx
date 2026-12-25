@@ -17,7 +17,7 @@ const tabs = [
 const label = r => status({...r,user:true});
 const sum = (rows,key) => rows.reduce((acc,r)=>acc+r[key],0);
 const valid = a => !a.demo && !['sandbox','demo'].includes(a.mode);
-const settled = a => !a.cancelled && !a.review;
+const settled = a => !a.review && (!a.cancelled || a.share > 0);
 const monthName = date => new Date(date+'T12:00:00Z').toLocaleDateString('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'});
 const field = (form,key) => form.elements.namedItem(key).value;
 const stateOf = s => s.review?['wait','Em análise']:s.paused?['off','Pausado']:['on','Publicado'];
@@ -104,8 +104,8 @@ export default function Host({path,navigate}) {
         {!r.cancelled&&!r.departure&&<>
           {!r.arrival&&r.start<=today&&today<r.end&&<button disabled={busy} onClick={()=>setAsk({r,mode:'arrival'})}>Registrar entrada</button>}
           {!!r.arrival&&<button disabled={busy} onClick={()=>setAsk({r,mode:'departure'})}>Registrar saída</button>}
-          {!r.arrival&&r.start>=today&&(r.hasPayment?<small>Cancelamento com pagamento requer revisão da equipe.</small>:
-            <button disabled={busy} className="vh-cancel" onClick={()=>setAsk({r,mode:'cancel'})}>Cancelar reserva</button>)}
+          {!r.arrival&&r.start>=today&&
+            <button disabled={busy} className="vh-cancel" onClick={()=>setAsk({r,mode:'cancel'})}>Cancelar reserva</button>}
         </>}
       </div>
     </article>);
@@ -178,7 +178,7 @@ export default function Host({path,navigate}) {
     </div>}
     {tab==='mensagens'?<Chat host path={path} navigate={navigate}/>:!own.length&&!earningsTab?<section className="vh-empty">
       <House size={32} strokeWidth={1.5}/><h2>Publique seu primeiro imóvel</h2>
-      <p>São seis etapas curtas: espaço, localização, fotos, comodidades, preço e revisão. O rascunho fica salvo se você precisar parar.</p>
+      <p>São sete etapas curtas: espaço, localização, fotos, comodidades, preço, regras e revisão. O rascunho fica salvo se você precisar parar.</p>
       <button className="vh-dark" onClick={newListing}>Criar anúncio <ArrowRight size={16}/></button>
     </section>:<>
       {tab==='inicio'&&<>
@@ -194,14 +194,14 @@ export default function Host({path,navigate}) {
       {tab==='calendario'&&stay&&<Calendar key={stay.id} {...{stay,send,busy,today,ranges,blocks}}/>}
       {earningsTab&&<>
         {finance&&own.length>0&&<Destination data={finance.payouts} reload={reloadMoney}/>}
-        <p className="vh-muted">O valor bruto inclui reservas ainda não pagas. O líquido considera pagamentos recebidos menos taxas e comissão, sem cancelamentos ou valores em revisão. Os repasses fazem parte desse total. Simulações ficam fora do extrato.</p>
+        <p className="vh-muted">O valor bruto inclui reservas ainda não pagas. O líquido considera pagamentos recebidos menos taxas e comissão, sem valores em revisão. Em reservas canceladas, conta só o que não volta para o viajante. Os repasses fazem parte desse total. Simulações ficam fora do extrato.</p>
         {!finance&&!financeError&&<p>Consultando extrato…</p>}
         {finance&&!accounts.length&&<p>Nenhum lançamento para esta seleção.</p>}
         {accounts.map(a=><article key={a.id} className="vh-row">
           <div><b>{name(a.stayId)}</b><small>{br(a.start)} a {br(a.end)} · #{a.id.slice(0,8)}</small></div>
           <div>Recebido {cash(a.received)}<small>Taxas {cash(a.fees)} · Comissão {cash(a.commission)}</small></div>
           <div><b>{settled(a)?'Líquido '+cash(a.share):'—'}</b><small>Repassado {cash(a.paidOut)}</small></div>
-          <span className="vh-tag">{a.review?'Em revisão':a.cancelled?'Cancelada':a.paidOut?'Repassado':a.payoutState==='void'?'Repasse não concluído':a.payoutState?'Processando':a.ready&&a.enrolled&&finance.payouts.enabled?(finance.payouts.profile?.approved?'Aguardando repasse':'Validar chave Pix'):a.ready?'Liberado':'Em apuração'}</span>
+          <span className="vh-tag">{a.review?'Em revisão':a.returning?'Cancelada, devolução em andamento':a.cancelled&&!a.share?'Cancelada':a.paidOut?'Repassado':a.payoutState==='void'?'Repasse não concluído':a.payoutState?'Processando':a.ready&&a.enrolled&&finance.payouts.enabled?(finance.payouts.profile?.approved?'Aguardando repasse':'Validar chave Pix'):a.ready?'Liberado':'Em apuração'}</span>
         </article>)}
       </>}
     </>}
@@ -213,7 +213,7 @@ export default function Host({path,navigate}) {
       }}>
         <p><b>{ask.r.guest}</b> · {name(ask.r.stayId)}<br/>{br(ask.r.start)} a {br(ask.r.end)}</p>
         {ask.mode==='cancel'&&<label>Motivo do cancelamento<textarea name="reason" required minLength={3} maxLength={300} rows={3}/></label>}
-        {ask.mode==='cancel'&&<small>As noites voltam a ficar livres no calendário.</small>}
+        {ask.mode==='cancel'&&<small>{ask.r.hasPayment?'O viajante recebe de volta tudo o que pagou, e esta reserva deixa de gerar ganhos. As noites voltam a ficar livres no calendário.':'As noites voltam a ficar livres no calendário.'}</small>}
         {error&&<p role="alert">{error}</p>}
         <div className="vh-tools">
           <button type="button" disabled={busy} onClick={()=>{setAsk(null);setError('');}}>Voltar</button>
