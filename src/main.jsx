@@ -246,7 +246,7 @@ function Home({ navigate }) {
       <section className="hero-x container">
         <div className="hero-copy">
           <span className="kicker">
-            <Sparkles size={15} aria-hidden="true" /> Estadias por temporada no Oeste do Paraná
+            <Sparkles size={15} aria-hidden="true" /> Estadias por temporada, em qualquer lugar do mundo
           </span>
           <h1>
             Chegue e sinta-se <em>em casa</em>, do check‑in ao check‑out.

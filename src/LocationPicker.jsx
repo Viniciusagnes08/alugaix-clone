@@ -6,7 +6,7 @@ import 'leaflet/dist/leaflet.css';
 export default function Location({ point, setPoint }) {
   const ref = useRef();
   useEffect(() => {
-    const map = L.map(ref.current).setView([-24.73, -53.74], 10);
+    const map = L.map(ref.current).setView([15, -20], 2);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© OpenStreetMap',
     }).addTo(map);

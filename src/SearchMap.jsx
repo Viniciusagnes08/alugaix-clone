@@ -14,8 +14,8 @@ export default function MapPanel({ items, active, setActive, navigate, query, vi
     pins = useRef({});
   useEffect(() => {
     const m = L.map(el.current, { scrollWheelZoom: false, zoomControl: false }).setView(
-      [-24.73, -53.75],
-      11,
+      [15, -20],
+      2,
     );
     L.control.zoom({ position: 'topright' }).addTo(m);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {

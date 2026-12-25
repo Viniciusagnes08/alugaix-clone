@@ -136,7 +136,7 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
     const name = clean(req.body?.name, 70);
     const phone = String(req.body?.phone || '').replace(/[\s()-]/g, '');
     if (name.length < 2) fail('Informe seu nome.');
-    if (phone && !/^\+?[1-9]\d{7,14}$/.test(phone)) fail('Confira o telefone com DDD.');
+    if (phone && !/^\+?[1-9]\d{7,14}$/.test(phone)) fail('Confira o telefone, com código do país se for de fora do Brasil.');
     transaction(() => {
       db.prepare('UPDATE users SET name=?,phone=? WHERE id=?').run(name, phone, req.account.id);
       record(db, req.account.id, 'Perfil atualizado', 'Conta #' + req.account.id);
