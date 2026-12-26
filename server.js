@@ -41,7 +41,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
   next();
 });
-const { api, pages, run, payHosts, watchBank, watchCard, updateExchange } = createApi(resolve(base, 'stay.sqlite'));
+const { api, pages, report, run, payHosts, watchBank, watchCard, updateExchange } = createApi(resolve(base, 'stay.sqlite'));
 app.use('/api', api);
 const args = process.argv;
 const param = (key, fallback) => (args.includes(key) ? args[args.indexOf(key) + 1] : fallback);
@@ -63,15 +63,17 @@ if (dev) {
   pages.install(app, { html: readFileSync(resolve(dist, 'index.html'), 'utf8') });
 }
 // One cycle at a time: a slow provider must not stack overlapping runs.
-function every(task, label) {
+function every(task, label, key) {
   let running = false;
   const tick = async () => {
     if (running) return;
     running = true;
     try {
       await task();
+      if (key) report(key, true);
     } catch {
       console.error(label);
+      if (key) report(key, false);
     } finally {
       running = false;
     }
@@ -82,8 +84,8 @@ function every(task, label) {
 app.listen(port, host, () => {
   console.log('Vemora Host em http://' + host + ':' + port);
   every(updateExchange, 'Cotação de câmbio indisponível. Nova tentativa em uma hora.');
-  every(watchBank, 'Falha na consulta ao PicPay. Nova tentativa em um minuto.');
-  every(watchCard, 'Falha na consulta à Stripe. Nova tentativa em um minuto.');
-  every(payHosts, 'Falha no ciclo de repasses.');
-  every(run, 'Falha no ciclo de automações. Confira o painel.');
+  every(watchBank, 'Falha na consulta ao PicPay. Nova tentativa em um minuto.', 'banco');
+  every(watchCard, 'Falha na consulta à Stripe. Nova tentativa em um minuto.', 'cartao');
+  every(payHosts, 'Falha no ciclo de repasses.', 'repasses');
+  every(run, 'Falha no ciclo de automações. Confira o painel.', 'avisos');
 });

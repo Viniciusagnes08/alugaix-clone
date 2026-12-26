@@ -91,6 +91,8 @@ export const catalog = {
     ['Send your document again', 'Hi, {nome}! We could not confirm your identity with the photos you sent, which were already deleted. See the reason in your dashboard and send them again.'],
     ['Envía el documento de nuevo', '¡Hola, {nome}! No fue posible confirmar tu identidad con las fotos enviadas, que ya se borraron. Mira el motivo en el panel y envíalas de nuevo.']),
 
+  system_alert: team('/admin?aba=saude', 'Algo parou no Vemora Host',
+    '{aviso} Confira em Saúde do sistema, no painel.'),
   identity_new: team('/admin?aba=seguranca', 'Identidade para conferir',
     '{nome} enviou um documento para verificação. Confira em Segurança, no painel.'),
   report_new: team('/admin?aba=seguranca', 'Anúncio denunciado',
@@ -173,18 +175,19 @@ for (const audience of ['guest', 'host', 'admin']) {
 
 export const languages = ['pt', 'en', 'es'];
 export const audiences = { guest: 'Viajante', host: 'Anfitrião', admin: 'Equipe' };
-export const isStayField = (kind) => !/^(notice_|chat_|listing_|contact_|refund_due|review_|identity_|report_)/.test(kind);
+export const isStayField = (kind) => !/^(notice_|chat_|listing_|contact_|refund_due|review_|identity_|report_|system_)/.test(kind);
 export const fieldsFor = (kind) =>
   kind.startsWith('notice_') ? ['nome', 'imovel', 'codigo', 'valor', 'metodo']
     : kind === 'refund_due' ? ['nome', 'imovel', 'codigo', 'valor']
     : ['payment', 'refund'].includes(kind) ? ['nome', 'imovel', 'entrada', 'saida', 'codigo', 'valor', 'metodo', 'total', 'saldo']
+    : kind === 'system_alert' ? ['aviso']
     : kind === 'review_new' ? ['nome', 'imovel', 'nota']
     : /^(contact_new|identity_)/.test(kind) ? ['nome']
     : ['listing_paused', 'report_new'].includes(kind) ? ['imovel']
     : isStayField(kind) ? ['nome', 'imovel', 'entrada', 'saida', 'checkin', 'checkout', 'codigo', 'total', 'saldo', ...(kind === 'cancelled' ? ['devolucao'] : [])]
     : ['nome', 'imovel'];
 export const samples = {
-  pt: { nome: 'Marina', imovel: 'Casa do Lago', entrada: '12/03/2027', saida: '15/03/2027', checkin: '15h', checkout: '10h', devolucao: 'R$ 420,00', codigo: 'a1b2c3d4', total: 'R$ 1.260,00', saldo: 'R$ 840,00', valor: 'R$ 420,00', metodo: 'Pix', nota: '5/5' },
+  pt: { nome: 'Marina', imovel: 'Casa do Lago', entrada: '12/03/2027', saida: '15/03/2027', checkin: '15h', checkout: '10h', devolucao: 'R$ 420,00', codigo: 'a1b2c3d4', total: 'R$ 1.260,00', saldo: 'R$ 840,00', valor: 'R$ 420,00', metodo: 'Pix', nota: '5/5', aviso: 'A cópia diária dos dados não foi feita.' },
   en: { nome: 'Marina', imovel: 'Lake House', entrada: 'Mar 12, 2027', saida: 'Mar 15, 2027', checkin: '3 pm', checkout: '10 am', devolucao: 'R$420.00', codigo: 'a1b2c3d4', total: 'R$1,260.00', saldo: 'R$840.00', valor: 'R$420.00', metodo: 'Pix', nota: '5/5' },
   es: { nome: 'Marina', imovel: 'Casa del Lago', entrada: '12 mar 2027', saida: '15 mar 2027', checkin: '15 h', checkout: '10 h', devolucao: 'R$ 420,00', codigo: 'a1b2c3d4', total: 'R$ 1.260,00', saldo: 'R$ 840,00', valor: 'R$ 420,00', metodo: 'Pix', nota: '5/5' },
 };

@@ -5,6 +5,8 @@ import Today from './Today';
 import { ClipboardList, Scale, TicketPercent, Workflow } from 'lucide-react';
 import { SiteRules } from './SiteRules';
 import { CashDesk } from './CashDesk';
+import { Health, Outreach, Visits } from './Growth';
+import { Footprints, HeartPulse, Megaphone } from 'lucide-react';
 import { Banknote } from 'lucide-react';
 import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
 import {
@@ -53,15 +55,18 @@ const pages = [
   ['financeiro', 'Financeiro', Banknote, CashDesk],
   ['cupons', 'Cupons', TicketPercent, Coupons],
   ['relatorios', 'Relatórios', ChartNoAxesCombined, Reports],
+  ['visitas', 'Visitas e procura', Footprints, Visits],
   ['automacoes', 'Automações', Workflow, Automation],
   ['usuarios', 'Usuários', ShieldCheck, UserDirectory],
   ['perfis', 'Perfis de acesso', KeyRound, Profiles],
   ['contatos', 'Contatos', Inbox, Contacts],
   ['seguranca', 'Segurança', ShieldAlert, Safety],
   ['regras', 'Termos e empresa', Scale, SiteRules],
+  ['divulgacao', 'Divulgação', Megaphone, Outreach],
+  ['saude', 'Saúde do sistema', HeartPulse, Health],
   ['atividade', 'Atividade', History, Activity],
 ];
-export const moduleOptions = pages.filter(([k])=>!['perfis','contatos','regras','cupons','seguranca'].includes(k)).map(([key,label]) => [key,label]);
+export const moduleOptions = pages.filter(([k])=>!['perfis','contatos','regras','cupons','seguranca','visitas','divulgacao','saude'].includes(k)).map(([key,label]) => [key,label]);
 const Context = createContext(null);
 export const useAdmin = () => useContext(Context);
 const date = new Date(todayISO() + 'T12:00:00Z');
@@ -158,8 +163,9 @@ function Dashboard({ site, path, navigate }) {
     [stage, setStage] = useState('');
   const seq = useRef(0);
   const tab = new URLSearchParams(path.split('?')[1]).get('aba');
-  const can = key => ['perfis','regras'].includes(key) ? !!site.user.master
+  const can = key => ['perfis','regras','divulgacao','saude'].includes(key) ? !!site.user.master
     : key === 'seguranca' ? site.user.modules.includes('imoveis')
+    : key === 'visitas' ? site.user.modules.includes('relatorios')
     : key === 'cupons' ? site.user.modules.includes('financeiro')
     : key === 'contatos' ? ['usuarios','hospedes','proprietarios'].some(k => site.user.modules.includes(k))
     : site.user.modules.includes(key);

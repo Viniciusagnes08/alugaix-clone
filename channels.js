@@ -212,6 +212,11 @@ export function createChannels({ db, transaction, fail, env, clock = Date.now, f
     Object.assign(health.whatsapp, { problem: result.problem || (result.state === 'accepted' ? '' : health.whatsapp.problem), at: clock() });
     return result;
   }
+  // One message to someone without an account who asked for it, only while sending is live.
+  async function announce(to, message) {
+    if (mode() !== 'live' || !config('email')) return { state: 'hold' };
+    return sendMail(to, message, 'offer');
+  }
   // ---- Account messages: confirm the address, create a new password
   const accountTexts = {
     reset: {
@@ -459,6 +464,7 @@ export function createChannels({ db, transaction, fail, env, clock = Date.now, f
     };
   }
   return {
+    announce,
     base, mode, ready, blocked, push, act, view, hear, greet, stop, fromLink, contactLink, accountReady, sendAccount, templateFor, wanted, approved, config,
     live: () => mode() === 'live',
     createTemplate: async (kind, lang, t) => {

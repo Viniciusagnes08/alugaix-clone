@@ -178,6 +178,11 @@ export function automation({ db, transaction, api, fail, env = process.env, cloc
         if (m) for (const u of team('usuarios', 'hospedes', 'proprietarios')) put(e.kind, e.ref, u.id, { nome: m.name });
         continue;
       }
+      if (e.kind === 'system_alert') {
+        const a = db.prepare('SELECT text FROM system_alerts WHERE id=?').get(Number(e.ref.slice(1)));
+        if (a) for (const u of db.prepare('SELECT id FROM users WHERE master=1 AND disabled=0').all()) put(e.kind, e.ref, u.id, { aviso: a.text });
+        continue;
+      }
       if (e.kind.startsWith('identity_')) {
         const id = Number(e.ref.slice(1)),
           host = db.prepare('SELECT name FROM users WHERE id=?').get(id);

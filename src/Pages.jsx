@@ -132,7 +132,7 @@ export function Privacy({ navigate, Link }) {
     ],
     [
       'Para que usamos',
-      'Para criar e proteger sua conta, confirmar e organizar reservas, calcular valores e repasses, enviar os avisos que você autorizou e responder ao atendimento.',
+      'Para criar e proteger sua conta, confirmar e organizar reservas, calcular valores e repasses, enviar os avisos que você autorizou e responder ao atendimento. Se você pede aviso de uma cidade, usamos seu e-mail uma única vez, quando houver estadia lá, e o apagamos depois do envio ou em um ano.',
     ],
     [
       'Com quem compartilhamos',
@@ -140,7 +140,7 @@ export function Privacy({ navigate, Link }) {
     ],
     [
       'Neste navegador',
-      'Simulações de reserva e favoritos de quem ainda não entrou ficam apenas neste navegador. Se você ligar as notificações, guardamos o endereço que o navegador cria para este aparelho, e a mensagem passa cifrada pelo serviço dele (Google, Apple, Mozilla ou Microsoft). Desligar apaga esse endereço.',
+      'Simulações de reserva e favoritos de quem ainda não entrou ficam apenas neste navegador. Se você ligar as notificações, guardamos o endereço que o navegador cria para este aparelho, e a mensagem passa cifrada pelo serviço dele (Google, Apple, Mozilla ou Microsoft). Desligar apaga esse endereço. Contamos visitas somando páginas vistas e a origem do acesso, sem cookie de rastreamento e sem guardar quem visitou. A contagem respeita o sinal de privacidade do navegador (Global Privacy Control).',
     ],
     [
       'Seus direitos',

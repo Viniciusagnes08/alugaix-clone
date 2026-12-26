@@ -23,8 +23,9 @@ export function migrateFinance(db) {
  CREATE INDEX IF NOT EXISTS movement_booking ON movements(booking);
  CREATE TABLE IF NOT EXISTS statement_lines(ref TEXT PRIMARY KEY,move TEXT NOT NULL REFERENCES movements,side TEXT NOT NULL,day TEXT NOT NULL,cents INTEGER NOT NULL, UNIQUE(move,side));
  CREATE TABLE IF NOT EXISTS platform_terms(id INTEGER PRIMARY KEY CHECK(id=1),commission INTEGER NOT NULL CHECK(commission BETWEEN 0 AND 10000));
+ CREATE TABLE IF NOT EXISTS founders(user INTEGER PRIMARY KEY REFERENCES users,commission INTEGER NOT NULL,months INTEGER NOT NULL,joined INTEGER NOT NULL,until TEXT);
  DROP VIEW IF EXISTS current_terms;
- CREATE VIEW current_terms AS SELECT l.id,l.owner,coalesce(p.deposit,3000) AS deposit,coalesce(p.commission,(SELECT commission FROM platform_terms WHERE id=1),0) AS commission,coalesce(json_extract(l.data,'$.demo'),0) AS demo FROM listings l LEFT JOIN policies p ON p.stay=l.id;
+ CREATE VIEW current_terms AS SELECT l.id,l.owner,coalesce(p.deposit,3000) AS deposit,coalesce(p.commission,(SELECT f.commission FROM founders f WHERE f.user=l.owner AND (f.until IS NULL OR f.until>=date('now','-3 hours'))),(SELECT commission FROM platform_terms WHERE id=1),0) AS commission,coalesce(json_extract(l.data,'$.demo'),0) AS demo FROM listings l LEFT JOIN policies p ON p.stay=l.id;
  INSERT OR IGNORE INTO contracts SELECT b.id,t.owner,t.deposit,t.commission,t.demo FROM bookings b JOIN current_terms t ON t.id=b.stayId WHERE b.user IS NOT NULL;
  INSERT OR IGNORE INTO platform_terms(id,commission) VALUES(1,1000);
  CREATE TRIGGER IF NOT EXISTS booking_terms AFTER INSERT ON bookings WHEN NEW.user IS NOT NULL BEGIN

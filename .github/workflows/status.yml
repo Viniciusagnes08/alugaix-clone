@@ -1,0 +1,26 @@
+# Looks at the public site every half hour. When it does not answer, the run fails and GitHub
+# e-mails the owner: the site cannot warn anyone about its own outage.
+name: Site no ar
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Conferir o site
+        run: |
+          for tentativa in 1 2 3 4; do
+            if curl -fsS --max-time 20 https://vemorahost.nossocanto.space/api/state -o estado.json &&
+               grep -q '"payments"' estado.json &&
+               curl -fsS --max-time 20 https://vemorahost.nossocanto.space/ -o /dev/null; then
+              echo "Site no ar"; exit 0
+            fi
+            echo "Sem resposta na tentativa $tentativa"
+            if [ "$tentativa" -lt 4 ]; then sleep 60; fi
+          done
+          echo "::error::O Vemora Host não respondeu por mais de 3 minutos."
+          exit 1

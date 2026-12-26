@@ -140,7 +140,14 @@ Valores são calculados em centavos. Antes de receber dinheiro real, confirme co
   - As imagens são cifradas com uma chave derivada de `NOSTAY_MFA_KEY` e apagadas na decisão ou em 30 dias. Anúncios da equipe não passam por isso, e os já publicados continuam no ar.
   - Quem é confirmado ganha o selo "Anfitrião verificado". Sem `NOSTAY_MFA_KEY`, a exigência fica desligada.
 - **Denúncias**: qualquer visitante pode denunciar um anúncio. A equipe (módulo Imóveis) decide em **Admin → Segurança**: pausar devolve o anúncio para análise, e só a equipe publica de novo. O anfitrião não vê quem denunciou.
-- Ao copiar o banco para backup, limpe as colunas `front`, `back` e `selfie` de `host_identity` na cópia.
+- Ao copiar o banco por conta própria, limpe as colunas `front`, `back` e `selfie` de `host_identity` na cópia. A cópia diária já faz isso.
+
+## Divulgação, visitas e lista de espera
+
+- **Admin → Divulgação** (master): perfil do Instagram no rodapé e oferta de **anfitriões fundadores** (`growth.js`). A comissão reduzida é garantida no envio do primeiro imóvel e os meses contam da publicação. Contratos já feitos não mudam. A página pública é `/proprietarios`.
+- **Admin → Visitas e procura** (módulo Relatórios): etapas da visita, origem, imóveis vistos e cidades pedidas. Só somas por dia são guardadas, sem cookie nem endereço. Visitas da equipe, robôs e navegadores com Global Privacy Control ficam de fora. Para marcar a origem de um link, use `?utm_source=instagram`.
+- **Lista de espera**: quem procura uma cidade sem estadias reais deixa o e-mail. O aviso sai uma vez, com o canal de e-mail ativo, e o endereço é apagado depois do envio ou em um ano.
+- **Exemplos** aparecem depois dos imóveis reais e somem da vitrine quando há três reais publicados.
 
 ## Automações e integrações
 
@@ -186,7 +193,15 @@ Em **Automações → Calendários**, selecione um imóvel. Importe um arquivo i
 
 ## Dados e operação
 
-O banco é criado automaticamente em `%LOCALAPPDATA%\NoStay\stay.sqlite` no Windows ou `~/.local/share/NoStay/stay.sqlite` nos demais sistemas. Defina `NOSTAY_DATA` para escolher outro diretório persistente fora de `dist` e `public`. Contas, sessões, anúncios, imagens enviadas, bloqueios e reservas ficam no banco. Os exemplos são inseridos uma vez. Para fazer uma cópia, encerre o servidor e preserve o diretório de dados completo.
+O banco é criado automaticamente em `%LOCALAPPDATA%\NoStay\stay.sqlite` no Windows ou `~/.local/share/NoStay/stay.sqlite` nos demais sistemas. Defina `NOSTAY_DATA` para escolher outro diretório persistente fora de `dist` e `public`. Contas, sessões, anúncios, imagens enviadas, bloqueios e reservas ficam no banco. Os exemplos são inseridos uma vez. 
+
+### Cópia diária e avisos
+
+Com `NOSTAY_COPIES` apontando para uma pasta persistente, `care.js` faz uma cópia por dia, depois das 3h (Brasília), confere a integridade e guarda as 14 mais recentes em `vemora-AAAA-MM-DD.sqlite.gz`. O master acompanha, baixa e pede cópias em **Admin → Saúde do sistema**. As cópias ficam no mesmo servidor: baixe uma periodicamente.
+
+Para restaurar: pare o servidor, descompacte com `gunzip`, coloque o arquivo como `stay.sqlite` no diretório de dados, apague `stay.sqlite-wal` e `stay.sqlite-shm` e inicie. A chave `NOSTAY_MFA_KEY` precisa ser a mesma.
+
+O master recebe um aviso quando a cópia falha, quando mensagens não são entregues ou quando uma rotina para por 30 minutos. A queda do site inteiro é verificada fora dele, pelo fluxo `.github/workflows/status.yml`: a cada meia hora o GitHub consulta o endereço público e envia e-mail a quem criou o fluxo se não houver resposta. O GitHub desliga fluxos agendados de repositórios públicos sem atividade por 60 dias; basta reativar em Actions.
 
 O servidor inicia em loopback. Para hospedar externamente, use uma instância Node com armazenamento persistente, HTTPS, `SECURE_COOKIE=1` atrás de um proxy TLS que preserve o Host e backups do SQLite. O repositório não inclui dados dos usuários. Os testes usam um banco temporário independente.
 

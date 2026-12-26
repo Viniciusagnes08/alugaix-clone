@@ -15,6 +15,8 @@ import { forgetCoupon, saveCoupon, savedCoupon } from './coupon';
 import { ListingReviews } from './Reviews';
 import { VerifiedHost } from './Identity';
 import ReportListing from './ReportListing';
+import { track } from './visits';
+import { publicStays } from './booking';
 function Total({ price, stay }) {
   if (!price) return null;
   return (
@@ -108,6 +110,9 @@ export default function Detail({ id, path, navigate, Card }) {
   const [coupon, setCoupon] = useState(() => (savedCoupon() ? { code: savedCoupon() } : null));
   const book = useRef();
   useEffect(() => {
+    if (stay && start && end) track('dates');
+  }, [start, end]);
+  useEffect(() => {
     if (stay && new URLSearchParams(location.search).has('revisar')) {
       book.current?.scrollIntoView({ block: 'center' });
       if (user && valid && !saved) setPanel('review');
@@ -167,6 +172,7 @@ export default function Detail({ id, path, navigate, Card }) {
       const row = await request('bookings', { stayId: stay.id, start, end, guests, total: price.total, terms, coupon: price.coupon?.code });
       forgetCoupon();
       await refresh();
+      track('reserve');
       navigate('/pagar/' + row.id + '?nova=1');
     } catch (e) {
       setError(e.message);
@@ -194,8 +200,8 @@ export default function Detail({ id, path, navigate, Card }) {
     ['avaliacoes', 'Avaliações'],
     ['saber', 'Regras'],
   ];
-  const others = list
-    .filter((s) => s.id !== stay.id && !s.paused && !s.review)
+  const others = publicStays(list)
+    .filter((s) => s.id !== stay.id && !s.review)
     .sort((x, y) => (y.city === stay.city) - (x.city === stay.city) || Math.abs(x.price - stay.price) - Math.abs(y.price - stay.price))
     .slice(0, 4);
   const sameCity = others.length > 0 && others.every((s) => s.city === stay.city);

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { track } from './visits';
 import {
   ArrowLeft,
   ArrowRight,
@@ -396,6 +397,7 @@ function Editor({ stay, navigate, back, user }) {
         terms,
       });
       sent.current = true;
+      if (!stay) track('listed');
       if (!stay) await clearDraft(user.id);
       setDirty(false);
       await refresh();

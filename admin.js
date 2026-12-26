@@ -86,6 +86,7 @@ export function installAdmin({
   dayAt,
   coupons,
   trust,
+  growth,
 }) {
   const person = (id) =>
     Number.isSafeInteger(id) &&
@@ -120,7 +121,7 @@ export function installAdmin({
     const u = req.account;
     const can = (...keys) => keys.some(key => allowed(u, key));
     const page = req.query.module;
-    if (page !== undefined && !(page === 'contatos' ? can('usuarios', 'hospedes', 'proprietarios') : page === 'cupons' ? can('financeiro') : page === 'seguranca' ? can('imoveis') : allowed(u, page))) fail('Módulo sem acesso.', 403);
+    if (page !== undefined && !(page === 'contatos' ? can('usuarios', 'hospedes', 'proprietarios') : page === 'cupons' ? can('financeiro') : page === 'seguranca' ? can('imoveis') : page === 'visitas' ? can('relatorios') : ['saude', 'divulgacao'].includes(page) ? !!u.master : allowed(u, page))) fail('Módulo sem acesso.', 403);
     const people = db
       .prepare('SELECT id,name,email,phone,notes,disabled,admin,host,pending,master,grants,profileId FROM users ORDER BY name')
       .all().map(accountAccess);
@@ -403,6 +404,7 @@ export function installAdmin({
       +b.paused,
       b.id,
     );
+    if (approved) growth.start(b.owner);
     if (approved) log('Anúncio aprovado e publicado', name + ' #' + b.id);
     log(
       'Imóvel atualizado',

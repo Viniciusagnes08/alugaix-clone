@@ -82,3 +82,12 @@ test('preserva filtros combinados no link, aceita grafia sem acentos e ordena pe
     [2, 1],
   );
 });
+
+test('imóveis reais vêm antes dos exemplos, que somem quando há três reais', async () => {
+  const { filterStays, publicStays } = await import('../src/booking.js');
+  const stay = (id, extra) => ({ id, name: 'Casa ' + id, city: 'Toledo', area: 'Centro', guests: 4, rooms: 1, beds: 1, baths: 1, price: 100, features: [], ...extra });
+  const list = [stay(1, { demo: true }), stay(2, { demo: true }), stay(3), stay(4, { paused: true }), stay(5)];
+  assert.deepEqual(publicStays(list).map((s) => s.id), [3, 5, 1, 2]);
+  assert.deepEqual(filterStays(list, { query: '' }).map((s) => s.id), [3, 5, 1, 2]);
+  assert.deepEqual(publicStays([...list, stay(6)]).map((s) => s.id), [3, 5, 6]);
+});

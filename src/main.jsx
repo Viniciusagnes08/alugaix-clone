@@ -39,11 +39,16 @@ import LanguagePicker from './LanguagePicker';
 import { crossesInternal } from './i18n';
 import { keepCoupon } from './coupon';
 import { keepPush, startApp } from './app';
+import { startVisit, track } from './visits';
+import { publicStays } from './booking';
+import { FounderLine, FounderOffer } from './Founders';
+import Waitlist from './Waitlist';
 import './style.css';
 import './upgrade.css';
 import './theme.css';
 keepCoupon(window.location.search);
 startApp();
+startVisit();
 const AppPage = React.lazy(() => import('./AppPage'));
 const Trips = React.lazy(() => import('./Trips'));
 const Host = React.lazy(() => import('./Host'));
@@ -142,6 +147,7 @@ function Card({ stay, navigate, query = '', price, active, onHover }) {
 }
 
 function Footer({ navigate }) {
+  const { site } = useSite();
   const columns = [
     [
       'Viajar',
@@ -188,6 +194,11 @@ function Footer({ navigate }) {
                 {label}
               </Link>
             ))}
+            {title === 'Vemora Host' && site.instagram && (
+              <a href={'https://www.instagram.com/' + site.instagram + '/'} target="_blank" rel="noreferrer">
+                Instagram
+              </a>
+            )}
           </nav>
         ))}
       </div>
@@ -255,8 +266,8 @@ function QuickSearch({ cities, navigate }) {
 }
 
 function Home({ navigate }) {
-  const { list } = useSite();
-  const stays = list.filter((s) => !s.paused);
+  const { list, site } = useSite();
+  const stays = useMemo(() => publicStays(list), [list]);
   const cities = useMemo(() => {
     const map = new Map();
     for (const s of stays) {
@@ -381,6 +392,10 @@ function Home({ navigate }) {
         </section>
       )}
 
+      <section className="container home-section">
+        <Waitlist />
+      </section>
+
       <section className="container home-section how">
         <div className="section-heading">
           <div>
@@ -414,6 +429,7 @@ function Home({ navigate }) {
               Publique fotos, defina diárias por período, sincronize com Airbnb e Booking pelo calendário
               iCal e acompanhe reservas, mensagens e repasses em um só painel.
             </p>
+            {site.founders && <FounderLine offer={site.founders} />}
             <div className="band-actions">
               <Link to="/anunciar/novo" navigate={navigate} className="accent-button">
                 Anunciar meu imóvel
@@ -446,6 +462,8 @@ function Home({ navigate }) {
 }
 
 function Owners({ navigate }) {
+  const { site } = useSite();
+  useEffect(() => track('host'), []);
   return (
     <main className="container simple-page owners">
       <span className="eyebrow-text">Para anfitriões</span>
@@ -456,6 +474,7 @@ function Owners({ navigate }) {
         Cadastre seu espaço no Vemora Host e receba reservas de viajantes. Você define preço, regras e
         agenda; a plataforma organiza reservas, mensagens e pagamentos.
       </p>
+      {site.founders && <FounderOffer offer={site.founders} navigate={navigate} Link={Link} />}
       <div className="service-grid">
         {[
           ['Crie sua conta', 'Entre com o Google ou use seu e-mail. Uma só conta serve para viajar e anunciar.'],
@@ -494,11 +513,9 @@ function Subscription({ navigate }) {
         Escolha um imóvel, informe as datas e confira o valor total da estadia antes de confirmar.
       </p>
       <div className="cards-grid">
-        {stays
-          .filter((s) => !s.paused)
-          .map((s) => (
-            <Card stay={s} key={s.id} navigate={navigate} />
-          ))}
+        {publicStays(stays).map((s) => (
+          <Card stay={s} key={s.id} navigate={navigate} />
+        ))}
       </div>
     </main>
   );
@@ -556,6 +573,14 @@ function App() {
   useEffect(() => {
     if (user) keepPush();
   }, [user?.id]);
+  // The team's own visits are left out by the server.
+  useEffect(() => {
+    track('visit');
+    const id = pathname.match(/^\/imovel\/(\d+)$/)?.[1];
+    if (id && list.some((s) => s.id === Number(id))) track('stay', Number(id));
+    if (pathname === '/buscar') track('search');
+    if (pathname === '/anunciar/novo') track('start');
+  }, [pathname]);
   useEffect(() => {
     const stay = list.find((s) => pathname === '/imovel/' + s.id);
     document.title = ((stay && `${stay.name}, ${stay.city}`) || titles[pathname] || (pathname.startsWith('/anunciar/editar/') && 'Editar anúncio') || (pathname.startsWith('/pagar/') && 'Pagamento') || (pathname.startsWith('/recibo/') && 'Recibo') || 'Estadias') + ' · Vemora Host';

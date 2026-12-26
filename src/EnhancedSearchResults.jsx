@@ -5,6 +5,7 @@ import { tr } from './i18n';
 import { amenities, quote } from './rules';
 import { countryName } from './places';
 import { forgetCoupon, savedCoupon } from './coupon';
+import Waitlist from './Waitlist';
 const MapPanel = React.lazy(() => import('./SearchMap'));
 import { SlidersHorizontal, Map as MapIcon, List, TicketPercent, X } from 'lucide-react';
 function Filters({ filters, close, navigate }) {
@@ -249,6 +250,9 @@ export default function Results({ path, navigate, Card, Link }) {
               </Link>
             )}
           </div>
+        )}
+        {!items.some((s) => !s.demo) && (
+          <Waitlist key={f.city + f.country + f.query} city={f.city || f.query} country={f.country} samples={items.length > 0} />
         )}
       </div>
       {items.length > 0 && (

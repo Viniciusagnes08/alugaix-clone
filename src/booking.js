@@ -96,12 +96,17 @@ export function searchURL(f) {
   f.features?.forEach((x) => p.append('item', x));
   return '/buscar' + (p.size ? '?' + p : '');
 }
+// Real places come first. Samples only fill the site while there are fewer than three of them.
+export function publicStays(list) {
+  const open = list.filter((s) => !s.paused),
+    real = open.filter((s) => !s.demo);
+  return real.length >= 3 ? real : [...real, ...open.filter((s) => s.demo)];
+}
 export function filterStays(list, f, rows = [], today) {
   if (f.start && f.end > addDays(today || todayISO(), 730)) return [];
   const terms = normalize(f.query).split(/\s+/);
   const cost = (s) => quote(s, f.start, f.end, { guests: f.guests || 1 })?.total ?? s.price;
-  const out = list.filter((s) => {
-    if(s.paused)return false;
+  const out = publicStays(list).filter((s) => {
     const title = normalize([s.name, s.city, s.area, countryName(countryOf(s))].join(' '));
     return (
       (!f.city || normalize(f.city) === normalize(s.city)) &&

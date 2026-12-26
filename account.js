@@ -15,7 +15,7 @@ import { todayISO } from './src/rules.js';
 const issuer = 'Vemora Host';
 
 // Account self-service: two-factor enrollment, profile, data export and deletion.
-export function installAccount({ api, db, transaction, fail, json, limit, clean, env, trust = process.env }) {
+export function installAccount({ api, db, transaction, fail, json, limit, clean, env = process.env, trust, growth }) {
   async function checkPassword(id, password) {
     if (typeof password !== 'string' || !password || password.length > 128)
       fail('Confirme sua senha atual.', 401);
@@ -188,6 +188,7 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
         req.account.email,
       ),
       ...trust.copy(id),
+      ...growth.copy(id, db.prepare('SELECT email FROM users WHERE id=?').get(id).email),
       listings,
       activity: all(
         'SELECT ts,action,target,reason FROM activity WHERE actor=? ORDER BY id DESC LIMIT 2000',
@@ -218,6 +219,7 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
           .get(id, todayISO())
       )
         fail('Cancele ou conclua suas reservas em andamento antes de excluir a conta.', 409);
+      const address = db.prepare('SELECT email FROM users WHERE id=?').get(id).email;
       db.prepare(
         "UPDATE users SET name='Conta excluída',email=?,phone='',notes='',salt=?,hash=?,disabled=1,pending=0,host=0 WHERE id=?",
       ).run('excluida-' + id + '@conta.invalid', randomBytes(16).toString('hex'), randomBytes(64), id);
@@ -247,6 +249,7 @@ export function installAccount({ api, db, transaction, fail, json, limit, clean,
         id,
       );
       trust.forget(id);
+      growth.forget(id, address);
       record(db, id, 'Conta excluída pelo titular', 'Conta #' + id);
     });
     res.clearCookie('nostay', { path: '/' }).json({ ok: true });
